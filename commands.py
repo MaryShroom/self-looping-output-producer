@@ -97,7 +97,8 @@ def context_status(history, provider) -> str:
         _, stats = context.fit(history, max(limit - 6000, context.MIN_BUDGET))   # ~6k for prompt+tools
         cut = (f"; older messages are being trimmed ({stats['dropped']} left out)"
                if stats["dropped"] else "; old tool output shortened" if stats["shrunk"] else "")
-        lines.append(f"  {p.name}: limit {limit:,} characters, {used * 100 // limit}% used{cut}")
+        lines.append(f"  {p.name}: limit {limit:,} characters; the stored conversation is "
+                     f"{used * 100 // limit}% of that{cut}")
     lines.append("(set <PROVIDER>_CONTEXT_CHARS or SLOP_CONTEXT_CHARS in .env to change a limit; "
                  "/clear starts over)")
     return "\n".join(lines)

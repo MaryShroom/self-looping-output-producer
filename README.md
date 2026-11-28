@@ -132,6 +132,19 @@ context window is set on the Ollama side and is often small; raise it there if y
 It is a strong barrier, not a virtual machine. Setup (including the Ubuntu 24.04 AppArmor
 note) and its limits are in [SANDBOX.md](SANDBOX.md).
 
+## Trying SLOP without an API key
+
+`PROVIDERS=mock` uses a fake model that needs no key and no internet. It is not smart: it follows a few
+commands by making real tool calls, then reports exactly how much of the result it was sent. Handy when
+your real providers are rate-limited, and for checking trimming, approvals and the sandbox.
+
+```
+read <file>    grep <text>    ls    run <command>    empty    fail
+```
+
+`empty` mimics a model that returns nothing, and `fail` makes it error out so you can watch failover to the
+next provider. Set `MOCK_CONTEXT_CHARS=12000` to see trimming with a few big reads.
+
 ## Layout
 
 - `main.py` — startup, `.env` loading and the input loop
@@ -140,7 +153,7 @@ note) and its limits are in [SANDBOX.md](SANDBOX.md).
 - `tools.py` — tool implementations, schemas, argument checking, approval prompts
 - `search.py` — `grep` and `glob`
 - `shell.py` — the `bash` tool and the bubblewrap sandbox
-- `providers/` — Gemini and OpenAI-compatible adapters, the failover wrapper and `context.py` (fits history to each provider's limit)
+- `providers/` — Gemini and OpenAI-compatible adapters, the failover wrapper, `context.py` (fits history to each provider's limit) and `mock.py` (offline test model)
 
 ## Tests
 

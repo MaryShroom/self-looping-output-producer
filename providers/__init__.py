@@ -83,6 +83,13 @@ def _build_one(name: str):
         provider.context_chars = _context_chars(name)
         return provider
 
+    if name == "mock":                       # offline stand-in for a model; see providers/mock.py
+        from .mock import MockProvider
+
+        provider = MockProvider()
+        provider.context_chars = _context_chars(name)
+        return provider
+
     if name in OPENAI_COMPAT:
         default_url, key_var, model_var = OPENAI_COMPAT[name]
         key = _env(key_var) if key_var else "ollama"  # Ollama ignores the key
@@ -103,7 +110,7 @@ def _build_one(name: str):
         except ImportError as e:
             raise ConfigError(f"missing package ({e}); run pip install -r requirements.txt")
 
-    raise ConfigError(f"unknown provider (known: gemini, {', '.join(OPENAI_COMPAT)})")
+    raise ConfigError(f"unknown provider (known: gemini, {', '.join(OPENAI_COMPAT)}, mock)")
 
 
 def build_provider(names: list[str] | None = None) -> FallbackProvider:

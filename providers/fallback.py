@@ -60,6 +60,7 @@ class FallbackProvider:
         self._last_used: str | None = None
         self._trim_announced: dict[str, bool] = {}   # per provider: already told the user
         self._warned_small: set[str] = set()
+        self._seen_len: dict[str, int] = {}
 
     def _order(self) -> list:
         """Healthy providers first (in configured order), cooling-down ones last.
@@ -86,12 +87,15 @@ class FallbackProvider:
                 f"{overhead + 8000:,} or more]"
             )
         view, stats = context.fit(history, max(room, context.MIN_BUDGET))
+        if len(history) < self._seen_len.get(provider.name, 0):
+            self._trim_announced[provider.name] = False        # the conversation shrank (/clear)
+        self._seen_len[provider.name] = len(history)
         if stats["dropped"] and not self._trim_announced.get(provider.name):
+            self._trim_announced[provider.name] = True
             self._notify(
                 f"  [context trimmed for {provider.name}: older messages are left out "
                 f"to fit its {limit // 1000}k-character limit (see /context)]"
             )
-        self._trim_announced[provider.name] = bool(stats["dropped"])   # resets after /clear
         return view
 
     def generate(self, system: str, history: list[dict], tools: list[dict]) -> Reply:
