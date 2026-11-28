@@ -33,7 +33,7 @@ SLOP talks to several providers and fails over between them, in the order of `PR
 | Groq       | `GROQ_API_KEY`, `GROQ_MODEL`                     |
 | Cerebras   | `CEREBRAS_API_KEY`, `CEREBRAS_MODEL`             |
 | OpenRouter | `OPENROUTER_API_KEY`, `OPENROUTER_MODEL`         |
-| Ollama     | local, no key, `OLLAMA_MODEL`                    |
+| Ollama     | local needs no key: `OLLAMA_MODEL`. Another machine or ollama.com: also `OLLAMA_BASE_URL` (ending in `/v1`) and `OLLAMA_API_KEY` |
 
 ```
 PROVIDERS=openrouter,gemini,groq,ollama

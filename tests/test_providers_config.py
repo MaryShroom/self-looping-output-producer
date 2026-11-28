@@ -83,6 +83,20 @@ def test_cut_off_reply_is_marked():
     assert p.generate("sys", [{"role": "user", "text": "hi"}], []).text == "done"
 
 
+def test_ollama_key_is_optional_but_used_when_given():
+    import providers
+    os.environ.pop("OLLAMA_API_KEY", None)
+    try:
+        assert providers._api_key("ollama", None) == "ollama"                  # local: any value works
+        os.environ["OLLAMA_API_KEY"] = "key-for-ollama-cloud"
+        assert providers._api_key("ollama", None) == "key-for-ollama-cloud"    # hosted: a real key
+        os.environ["GROQ_API_KEY"] = "g"
+        assert providers._api_key("groq", "GROQ_API_KEY") == "g"               # others unchanged
+    finally:
+        os.environ.pop("OLLAMA_API_KEY", None)
+        os.environ.pop("GROQ_API_KEY", None)
+
+
 if __name__ == "__main__":
     tests = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
     for t in tests:

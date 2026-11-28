@@ -70,6 +70,14 @@ def _context_chars(name: str):
     return DEFAULT_CONTEXT_CHARS.get(name, FALLBACK_CONTEXT_CHARS)
 
 
+def _api_key(name: str, key_var):
+    """The key a provider is called with. Local Ollama ignores it, so it needs none; Ollama's
+    hosted service (https://ollama.com/v1) needs a real one, taken from OLLAMA_API_KEY."""
+    if key_var:
+        return _env(key_var)
+    return _env(f"{name.upper()}_API_KEY") or "ollama"
+
+
 def _build_one(name: str):
     if name == "gemini":
         key = _env("GEMINI_API_KEY") or _env("GOOGLE_API_KEY")
@@ -92,7 +100,7 @@ def _build_one(name: str):
 
     if name in OPENAI_COMPAT:
         default_url, key_var, model_var = OPENAI_COMPAT[name]
-        key = _env(key_var) if key_var else "ollama"  # Ollama ignores the key
+        key = _api_key(name, key_var)
         model = _env(model_var)
         if not key:
             raise ConfigError(f"{key_var} is not set")
