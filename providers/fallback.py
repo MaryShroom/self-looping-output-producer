@@ -59,6 +59,7 @@ class FallbackProvider:
         self._disabled: dict[str, str] = {}  # name -> reason (bad key/model)
         self._last_used: str | None = None
         self._trim_announced: dict[str, bool] = {}   # per provider: already told the user
+        self._warned_small: set[str] = set()
 
     def _order(self) -> list:
         """Healthy providers first (in configured order), cooling-down ones last.
@@ -75,7 +76,16 @@ class FallbackProvider:
         if not limit:
             return history
         overhead = len(system) + len(json.dumps(tools, default=str))
-        view, stats = context.fit(history, max(limit - overhead, context.MIN_BUDGET))
+        room = limit - overhead
+        if room < context.MIN_BUDGET and provider.name not in self._warned_small:
+            self._warned_small.add(provider.name)
+            self._notify(
+                f"  [{provider.name}: its {limit:,}-character context limit is too small: the system "
+                f"prompt and tool descriptions alone take about {overhead:,}. Using {context.MIN_BUDGET:,} "
+                f"for the conversation anyway; set {provider.name.upper()}_CONTEXT_CHARS to "
+                f"{overhead + 8000:,} or more]"
+            )
+        view, stats = context.fit(history, max(room, context.MIN_BUDGET))
         if stats["dropped"] and not self._trim_announced.get(provider.name):
             self._notify(
                 f"  [context trimmed for {provider.name}: older messages are left out "

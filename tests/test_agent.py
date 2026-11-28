@@ -109,6 +109,26 @@ def test_terminal_codes_in_the_models_reply_are_shown_not_obeyed():
     assert history[-1]["text"] == reply["text"]        # what the model said is stored unchanged
 
 
+def test_an_empty_first_reply_is_reported_and_leaves_no_trace():
+    history, out = run(Scripted({"text": ""}))
+    assert history == []                                   # the user's message is not kept either
+    assert any("returned an empty reply" in line and "not kept" in line for line in out), out
+
+
+def test_an_empty_reply_after_tools_ends_the_turn_cleanly():
+    history, out = run(Scripted({"calls": [("read_file", {"path": "x"})]}, {"text": ""}),
+                       run=lambda name, args: "contents")
+    assert_well_formed(history)
+    assert "empty reply" in history[-1]["text"] and history[-1]["tool_calls"] == []
+    assert any("empty reply" in line for line in out)
+
+
+def test_an_empty_reply_is_never_stored_in_the_history():
+    history = [{"role": "user", "text": "hi"}]
+    agent.run_turn(Scripted({"text": ""}), history, "s", say=lambda *_: None)
+    assert not any(m["role"] == "assistant" and not m["text"] and not m["tool_calls"] for m in history)
+
+
 if __name__ == "__main__":
     tests = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
     for t in tests:

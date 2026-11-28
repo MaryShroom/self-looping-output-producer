@@ -1,5 +1,6 @@
 """Minimal coding assistant: terminal chat + tool loop, with provider failover."""
 import os
+import re
 import time
 import commands
 from pathlib import Path
@@ -14,6 +15,15 @@ SYSTEM = (
 )
 
 
+def env_value(raw: str) -> str:
+    """'abc  # note' -> 'abc'; quoted values keep any '#' inside the quotes."""
+    raw = raw.strip()
+    if raw[:1] in ("'", '"'):
+        end = raw.find(raw[0], 1)
+        return raw[1:end] if end != -1 else raw[1:]
+    return re.split(r"\s+#", raw, maxsplit=1)[0].strip()
+
+
 def load_env(path: Path) -> None:
     """Tiny .env loader (KEY=value lines). Real environment variables win over the file."""
     if not path.is_file():
@@ -24,8 +34,7 @@ def load_env(path: Path) -> None:
             continue
         key, _, value = line.partition("=")
         key = key.strip().removeprefix("export ").strip()
-        value = value.strip().strip("'\"")
-        os.environ.setdefault(key, value)
+        os.environ.setdefault(key, env_value(value))
 
 
 def main() -> None:

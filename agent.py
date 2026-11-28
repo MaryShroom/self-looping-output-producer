@@ -25,6 +25,17 @@ def _stop(history: list[dict], say, message: str) -> None:
     )
 
 
+def _empty(history: list[dict], say, provider: str) -> None:
+    """The model sent nothing at all (no text, no tool call). Small local models do this.
+    An empty answer is not kept: if it stayed in the history, the model would copy it."""
+    if history and history[-1].get("role") == "user":
+        history.pop()                     # nothing happened this turn: leave no trace of it
+        say(f"({provider} returned an empty reply. Your message was not kept; try again, "
+            "rephrase it, or use a larger model.)")
+    else:                                 # tools already ran this turn: close it cleanly
+        _stop(history, say, f"{provider} returned an empty reply")
+
+
 def run_turn(provider, history: list[dict], system: str,
              tool_specs=TOOL_SPECS, run=run_tool, say=print) -> None:
     """One user message -> model, run any requested tools, repeat until done."""
@@ -33,6 +44,9 @@ def run_turn(provider, history: list[dict], system: str,
         started = time.monotonic()
         reply = provider.generate(system, history, tool_specs)
         say(f"  ({reply.provider}, {time.monotonic() - started:.1f}s)")
+        if not reply.text and not reply.tool_calls:
+            _empty(history, say, reply.provider)
+            return
         history.append(reply.to_message())
         if reply.text:
             # The model can repeat file contents, including terminal escape codes: show them

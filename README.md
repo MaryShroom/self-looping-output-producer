@@ -85,6 +85,8 @@ touching secrets, piping to a shell, ...), still asks.
 - Tool arguments are type-checked; a wrong call gets a clear error the model can fix, and four
   failed calls in a row stop the turn.
 - A turn is limited to 15 tool round-trips.
+- If a model sends back nothing at all (small local models sometimes do), SLOP says so and does not keep the
+  empty answer in the conversation, so it cannot copy it next time.
 - Terminal escape sequences in model output or file contents are shown as text, never obeyed.
 - API keys are removed from the environment of every command the model runs.
 
@@ -122,7 +124,8 @@ sees everything. When trimming starts you get one notice, e.g.
 ```
 
 Limits are in characters (about 4 per token) for the whole request, including the system prompt and
-tool descriptions. Defaults are conservative: Ollama 16,000, Groq 40,000, everything else 200,000.
+tool descriptions. Defaults are conservative: Ollama 16,000, Groq 40,000, everything else 200,000. The system prompt and tool
+descriptions take about 5,000 characters of that, so do not go below roughly 12,000 (SLOP warns once if you do).
 Change them with `<PROVIDER>_CONTEXT_CHARS` or `SLOP_CONTEXT_CHARS` (a number, or `off`). Ollama's own
 context window is set on the Ollama side and is often small; raise it there if you raise the limit here.
 

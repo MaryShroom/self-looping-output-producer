@@ -67,7 +67,7 @@ def test_old_tool_output_is_shortened_first_and_nothing_is_dropped():
     assert context.total(out) <= 9_000
     assert len(out) == len(h)
     assert_well_formed(out)
-    assert "[output trimmed:" in out[2]["result"] and out[2]["result"].startswith("1" * 400)
+    assert "[output trimmed to fit the context window:" in out[2]["result"] and out[2]["result"].startswith("1" * 400)
     assert out[-2]["result"] == "4" * 3000                 # the newest turn is intact
 
 
@@ -110,6 +110,36 @@ def test_current_turn_keeps_its_newest_output_longest():
     results = [m["result"] for m in out if m["role"] == "tool"]
     assert len(results[-1]) >= len(results[0])
     assert context.total(out) <= 7_000
+
+
+def test_the_newest_output_keeps_all_the_room_that_is_left():
+    # what went wrong in a real run: a 20,000-character file read with a small limit was cut to
+    # a few hundred characters, so the model re-read it again and again
+    h = [{"role": "user", "text": "read tools.py"},
+         {"role": "assistant", "text": "", "tool_calls": [{"id": "a", "name": "read_file", "args": {}}], "raw": {}},
+         {"role": "tool", "id": "a", "name": "read_file", "result": "x" * 20_000}]
+    out, _ = context.fit(h, 9_000)
+    kept = len(out[-1]["result"])
+    assert 7_500 < kept <= 9_000 and context.total(out) <= 9_000
+    assert "read_file offset/limit" in out[-1]["result"]          # tells the model how to ask for less
+
+
+def test_earlier_results_in_the_same_turn_are_cut_before_the_newest():
+    h = [{"role": "user", "text": "go"}]
+    for i in range(3):
+        h += [{"role": "assistant", "text": "", "tool_calls": [{"id": f"x{i}", "name": "grep", "args": {}}], "raw": {}},
+              {"role": "tool", "id": f"x{i}", "name": "grep", "result": f"{i}" * 6000}]
+    out, _ = context.fit(h, 10_000)
+    sizes = [len(m["result"]) for m in out if m["role"] == "tool"]
+    assert sizes[0] < 1000 and sizes[1] < 1000 and sizes[2] > 6000 - 1 and context.total(out) <= 10_000
+
+
+def test_the_conversation_always_gets_a_minimum_of_room():
+    assert context.MIN_BUDGET >= 4000
+    h = convo(3, result_chars=3000)
+    out, _ = context.fit(h, 10)                                   # absurdly small request
+    assert context.total(out) <= context.MIN_BUDGET + 100 or len(out) <= 4
+    assert_well_formed(out)
 
 
 def test_it_gives_up_gracefully_when_nothing_more_can_be_cut():
@@ -187,6 +217,18 @@ def test_system_prompt_and_tool_descriptions_count_against_the_limit():
     tools = [{"name": "t", "description": "d" * 6000, "parameters": {}}]
     fb.generate("s" * 3000, convo(4, result_chars=1000), tools)
     assert context.total(p.seen[0]) <= max(12_000 - 9_000, context.MIN_BUDGET)
+
+
+def test_a_limit_too_small_for_the_tools_is_explained_once():
+    p = Spy("p", 6_000)
+    notes = []
+    fb = FallbackProvider([p], notify=notes.append)
+    tools = [{"name": "t", "description": "d" * 4_500, "parameters": {}}]
+    for _ in range(3):
+        fb.generate("system", convo(2, result_chars=500), tools)
+    warned = [n for n in notes if "too small" in n]
+    assert len(warned) == 1 and "P_CONTEXT_CHARS" in warned[0] and "4,5" in warned[0]
+    assert context.total(p.seen[0]) <= context.MIN_BUDGET + 200 or p.seen[0] == convo(2, result_chars=500)
 
 
 def test_providers_without_a_limit_attribute_still_work():

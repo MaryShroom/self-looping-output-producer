@@ -9,7 +9,8 @@ What gets cut, in this order, stopping as soon as it fits:
   1. tool output of OLDER turns is shortened (the model has already acted on it)
   2. the oldest turns are dropped, whole (a turn = one user message and everything the model
      did in answer to it), so a tool result never loses its tool call
-  3. tool output of the CURRENT turn is shortened, oldest first
+  3. tool output of the CURRENT turn is shortened, oldest first; the newest result keeps all
+     the room that is left, because it is what the model is about to read
 The user's current message is never shortened (when older turns are dropped, a one-line note
 is put in front of the first message that remains).
 """
@@ -18,7 +19,7 @@ import json
 KEEP_OLD = 400          # characters of an old tool result that are kept
 KEEP_MIN = 200          # last resort, for the current turn
 DROP_NOTE = "[Earlier messages were dropped to fit the context window.]\n"
-MIN_BUDGET = 2000       # never ask for less than this, whatever the arithmetic says
+MIN_BUDGET = 4000       # the conversation always gets at least this much room, whatever the arithmetic says
 
 
 def size(msg: dict) -> int:
@@ -41,13 +42,17 @@ def _turns(msgs: list[dict]) -> list[tuple[int, int]]:
     return [(s, starts[k + 1] if k + 1 < len(starts) else len(msgs)) for k, s in enumerate(starts)]
 
 
+def _note(cut: int) -> str:
+    return (f"\n[output trimmed to fit the context window: {cut} more characters. "
+            "Ask for a smaller piece (read_file offset/limit, or grep) if you need the rest.]")
+
+
 def _clip(msg: dict, keep: int) -> dict:
     """A copy of a tool message with its result shortened (or the same object if it is short)."""
     result = msg.get("result") or ""
-    if len(result) <= keep + 80:
+    if len(result) <= keep + len(_note(len(result))):
         return msg
-    note = f"\n[output trimmed: {len(result) - keep} more characters]"
-    return {**msg, "result": result[:keep] + note}
+    return {**msg, "result": result[:keep] + _note(len(result) - keep)}
 
 
 def fit(history: list[dict], budget) -> tuple[list[dict], dict]:
@@ -96,6 +101,12 @@ def fit(history: list[dict], budget) -> tuple[list[dict], dict]:
     # 3. still too big: the current turn's own tool output, oldest first, newest last
     mine = [i for i in range(*last) if msgs[i].get("role") == "tool"]
     shrink(mine[:-1], KEEP_OLD)
-    shrink(mine, KEEP_OLD)
-    shrink(mine, KEEP_MIN)
+    if cur > budget and mine:
+        newest = mine[-1]
+        room = budget - (cur - size(msgs[newest]))               # what is left for it
+        keep = max(KEEP_MIN, room - 40 - len(_note(10 ** 6)))     # 40 = per-message overhead in size()
+        clipped = _clip(msgs[newest], keep)
+        if clipped is not msgs[newest]:
+            msgs[newest] = clipped
+            stats["shrunk"] += 1
     return msgs, stats
