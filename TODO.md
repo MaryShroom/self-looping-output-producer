@@ -28,6 +28,7 @@
 - [x] Sessions saved after each turn; `/sessions`, `/resume`, `--resume`
 - [x] "waiting for <provider> ... Ns" line while a reply is slow (tells slow from hung); Ctrl+C cancels
 - [x] Sessions sorted by last save; `/sessions delete <n>`
+- [x] `allowed_commands` in `.slop.toml`: plain-word commands run without asking inside the sandbox (typed-yes trust rule)
 - [x] Offline test suite (fake providers, fake bwrap, real-bwrap tests that skip when unavailable)
 
 ## Next
@@ -49,9 +50,6 @@
 - [ ] TUI / GUI (long commands and diffs do not fit a small terminal window)
 - [ ] Image support: a `view_image` tool for models with vision, and a clear message otherwise
 - [ ] `.gitignore`-aware search, and optional ripgrep acceleration when `rg` is installed
-- [ ] Command allowlist in `.slop.toml` (e.g. `allowed_commands = ["pytest"]`): run without asking, still
-      sandboxed, exact or prefix match only, never with `;`, `&&`, pipes or redirects, and subject to the
-      same typed-yes trust rule as other loosening settings
 - [ ] Stream replies as they arrive (needs a plan for a stream that fails halfway and then fails over)
 - [ ] Resume Gemini conversations with tool calls (needs the thought-signature item above)
 - [ ] Automatically prune old saved sessions (keep-last-N setting)

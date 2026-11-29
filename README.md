@@ -186,10 +186,20 @@ An optional `.slop.toml` in the folder you launch from sets defaults for that pr
 sandbox = "on"                      # off | auto | on
 read_only_paths = ["~/docs/api"]    # extra folders the sandbox may read (never write)
 providers = ["groq", "ollama"]      # try these first, in this order
+allowed_commands = ["pytest", "git status", "git diff"]   # run without asking
 ```
 
+`allowed_commands` skips the `Run this command?` question for commands you use all the time. An entry
+matches that command and the same command with more arguments (`git status` allows `git status -s`,
+not `git statusx`). It applies only when all of these hold: the command is plain words (no quotes, `$`,
+backticks, `; & | < > ( )`, globs, `~` or newlines, so `pytest; rm -rf ~` still asks), it runs inside
+the sandbox (with the sandbox off, everything asks), and it does not look risky or touch a `.env`
+file. Shells and wrappers (`bash`, `env`, `sudo`, `xargs`, ...) are refused as entries. Keep entries
+narrow: `pytest` lets the model pass any arguments, and an interpreter such as `python` lets it run
+any code, though only inside the sandbox.
+
 `/config` shows what is in effect. A project file may only make SLOP safer without asking: `providers`
-and `sandbox = "auto"`/`"on"` apply silently. `sandbox = "off"` and `read_only_paths` show you what they
+and `sandbox = "auto"`/`"on"` apply silently. `sandbox = "off"`, `read_only_paths` and `allowed_commands` show you what they
 want and need a typed `yes`; the answer is remembered only for that exact file content, so editing the
 file asks again (`~/.config/slop/trusted.json`). Auto-approve is never a project setting. Your own
 `SLOP_SANDBOX` and `PROVIDERS` variables win over the file. Requires Python 3.11+.

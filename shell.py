@@ -112,6 +112,7 @@ sandbox_mode = None
 sandbox_network = None
 project_mode = None   # from .slop.toml (config.py); the environment variable beats it
 project_ro: list = []  # extra read-only folders accepted from .slop.toml
+project_allowed: list = []  # commands accepted from .slop.toml that run without asking
 _status_cache = None  # result of the last bwrap self-test
 
 
@@ -337,6 +338,25 @@ def _prompt_user(command: str, timeout: int, cwd, warnings: list[str], label: st
 confirm_fn = _prompt_user  # replaceable (tests, or a different UI later)
 
 
+# A command can only be allowlisted when it is plain words: no quotes, no $ or backticks, no
+# ; & | < > ( ), no globs or ~, no newline. Then `bash -c` can do nothing but run that program
+# with those arguments, so a match really means "this program with these arguments".
+SAFE_COMMAND = re.compile(r"[A-Za-z0-9_./:=@%+,\- ]+")
+
+
+def allowed_by_project(command: str):
+    """The allowlist entry that permits this command, or None. An entry matches when its words
+    are the first words of the command ("git status" allows "git status -s", not "git statusx")."""
+    if not project_allowed or not SAFE_COMMAND.fullmatch(command):
+        return None
+    words = command.split()
+    for entry in project_allowed:
+        head = entry.split()
+        if head and words[:len(head)] == head:
+            return entry
+    return None
+
+
 def why_ask_anyway(warnings: list[str], label: str):
     """With auto-approve on, a command still needs a yes when it is not clearly safe to skip:
     it would run outside the sandbox, or it looks risky. Returns the reason, or None."""
@@ -348,6 +368,12 @@ def why_ask_anyway(warnings: list[str], label: str):
 
 
 def _approve(command: str, timeout: int, cwd, warnings: list[str], label: str = "") -> bool:
+    rule = allowed_by_project(command)
+    # Allowlisted commands skip the question only inside the sandbox and only when nothing looks risky.
+    if rule and not warnings and not label.startswith("UNSANDBOXED"):
+        print(_describe(command, timeout, cwd, warnings, label))
+        print(f"(allowed without asking by this project's .slop.toml: '{rule}')")
+        return True
     if auto_approve:
         reason = why_ask_anyway(warnings, label)
         if reason is None:

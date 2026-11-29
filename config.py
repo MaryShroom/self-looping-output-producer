@@ -2,6 +2,7 @@
 
     # .slop.toml
     sandbox = "on"                       # off | auto | on   (the shell sandbox mode)
+    allowed_commands = ["pytest", "git status"]   # run without asking (sandbox only; see below)
     read_only_paths = ["~/docs/api"]     # extra folders the sandbox may READ (never write)
     providers = ["groq", "ollama"]       # try these first, in this order
 
@@ -10,7 +11,7 @@ cloned must not be able to switch the sandbox off or open your files to it, just
 turn on auto-approve (that is not a project setting at all and is ignored if present).
 
   - `providers`, and `sandbox = "auto"` or "on": applied silently.
-  - `sandbox = "off"` and `read_only_paths`: SLOP shows them and asks once. If you type
+  - `sandbox = "off"`, `read_only_paths` and `allowed_commands`: SLOP shows them and asks once. If you type
     "yes", the answer is remembered for exactly that file content (a sha256 hash in
     ~/.config/slop/trusted.json); editing the file asks again. Without a "yes" they are ignored.
 
@@ -20,13 +21,20 @@ Needs Python 3.11+ (tomllib).
 import hashlib
 import json
 import os
+import re
 import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
 
 FILENAME = ".slop.toml"
 MAX_BYTES = 64_000
-KNOWN = {"sandbox", "read_only_paths", "providers"}
+KNOWN = {"sandbox", "read_only_paths", "providers", "allowed_commands"}
+SAFE_ENTRY = re.compile(r"[A-Za-z0-9_./:=@%+,\- ]+")
+# Programs that run other programs or shells: allowing them would allow anything.
+WRAPPERS = {"sh", "bash", "zsh", "dash", "ksh", "fish", "csh", "tcsh", "env", "sudo", "doas", "su",
+            "xargs", "nohup", "nice", "time", "timeout", "watch", "eval", "exec", "command",
+            "busybox", "setsid", "script"}
+MAX_ALLOWED = 50
 SANDBOX_ALIASES = {"true": "on", "false": "off"}
 
 
@@ -36,6 +44,7 @@ class Settings:
     sandbox: str | None = None
     read_only_paths: list[str] = field(default_factory=list)
     providers: list[str] = field(default_factory=list)
+    allowed_commands: list[str] = field(default_factory=list)
     needs_trust: list[str] = field(default_factory=list)   # human-readable weakening items
     notes: list[str] = field(default_factory=list)         # warnings about the file itself
     digest: str = ""
@@ -115,6 +124,30 @@ def parse(text: str) -> Settings:
                 else:
                     s.read_only_paths.append(os.path.realpath(full))
                     s.needs_trust.append(f"the sandbox may read {full}")
+    cmds = data.get("allowed_commands")
+    if cmds is not None:
+        if not isinstance(cmds, list) or not all(isinstance(c, str) for c in cmds):
+            s.notes.append(f"{FILENAME}: allowed_commands must be a list of strings; ignored")
+        else:
+            for raw in cmds[:MAX_ALLOWED]:
+                entry = " ".join(raw.split())
+                first = entry.split(" ")[0] if entry else ""
+                shown = raw.strip()[:40]
+                if not entry or len(entry) > 100 or not SAFE_ENTRY.fullmatch(entry):
+                    s.notes.append(f"{FILENAME}: allowed command '{shown}' must be plain words "
+                                   "(letters, digits and . / _ - : = @ % + ,); ignored")
+                elif first.startswith("-") or "=" in first:
+                    s.notes.append(f"{FILENAME}: allowed command '{shown}' must start with a "
+                                   "program name; ignored")
+                elif os.path.basename(first) in WRAPPERS:
+                    s.notes.append(f"{FILENAME}: allowed command '{shown}' runs other programs "
+                                   "(a shell or wrapper); ignored")
+                elif entry not in s.allowed_commands:
+                    s.allowed_commands.append(entry)
+                    s.needs_trust.append(f"'{entry}' (and the same command with more arguments) "
+                                         "would run without asking")
+            if len(cmds) > MAX_ALLOWED:
+                s.notes.append(f"{FILENAME}: only the first {MAX_ALLOWED} allowed commands are used")
     names = data.get("providers")
     if names is not None:
         if not isinstance(names, list) or not all(isinstance(n, str) for n in names):
@@ -139,7 +172,7 @@ def load(root, ask=input, say=print) -> Settings:
     s.path = path.resolve()
     s.digest = hashlib.sha256(raw).hexdigest()
     if s.needs_trust and not is_trusted(s.path, s.digest):
-        say(f"This project's {FILENAME} asks to loosen the sandbox:")
+        say(f"This project's {FILENAME} asks to loosen the safety settings:")
         for item in s.needs_trust:
             say(f"  - {item}")
         try:
@@ -154,6 +187,7 @@ def load(root, ask=input, say=print) -> Settings:
             s.notes.append("those sandbox settings were NOT applied")
             s.needs_trust = []
             s.read_only_paths = []
+            s.allowed_commands = []
             if s.sandbox == "off":
                 s.sandbox = None
     return s
@@ -163,6 +197,7 @@ def apply(s: Settings, shell_module) -> None:
     """Hand the accepted settings to the shell module (environment variables still win there)."""
     shell_module.project_mode = s.sandbox
     shell_module.project_ro = list(s.read_only_paths)
+    shell_module.project_allowed = list(s.allowed_commands)
 
 
 def describe(s: Settings) -> str:
@@ -171,6 +206,7 @@ def describe(s: Settings) -> str:
     lines = [f"project config: {s.path}"]
     lines.append(f"  sandbox: {s.sandbox or '(not set)'}")
     lines.append(f"  read-only paths: {', '.join(s.read_only_paths) or '(none)'}")
+    lines.append(f"  allowed commands: {', '.join(s.allowed_commands) or '(none)'}")
     lines.append(f"  providers: {', '.join(s.providers) or '(not set)'}")
     lines += [f"  note: {n}" for n in s.notes]
     return "\n".join(lines)

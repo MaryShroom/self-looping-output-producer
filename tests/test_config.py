@@ -24,7 +24,7 @@ class Sandbox:
             (self.project / ".slop.toml").write_text(toml)
         os.environ["XDG_CONFIG_HOME"] = str(Path(self.tmp.name) / "cfg")
         self.said, self.asked = [], []
-        shell.project_mode, shell.project_ro = None, []
+        shell.project_mode, shell.project_ro, shell.project_allowed = None, [], []
 
     def load(self, *answers):
         queue = list(answers)
