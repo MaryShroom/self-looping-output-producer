@@ -3,6 +3,7 @@
     # .slop.toml
     sandbox = "on"                       # off | auto | on   (the shell sandbox mode)
     allowed_commands = ["pytest", "git status"]   # run without asking (sandbox only; see below)
+    deny = ["secrets/", "*.pem", "super_secret.txt"]   # files the model may never see (deny.py)
     read_only_paths = ["~/docs/api"]     # extra folders the sandbox may READ (never write)
     providers = ["groq", "ollama"]       # try these first, in this order
 
@@ -10,7 +11,7 @@ Safety rule: a project file can only make SLOP safer without asking. A repositor
 cloned must not be able to switch the sandbox off or open your files to it, just as it cannot
 turn on auto-approve (that is not a project setting at all and is ignored if present).
 
-  - `providers`, and `sandbox = "auto"` or "on": applied silently.
+  - `providers`, `deny`, and `sandbox = "auto"` or "on": applied silently (they only restrict).
   - `sandbox = "off"`, `read_only_paths` and `allowed_commands`: SLOP shows them and asks once. If you type
     "yes", the answer is remembered for exactly that file content (a sha256 hash in
     ~/.config/slop/trusted.json); editing the file asks again. Without a "yes" they are ignored.
@@ -26,9 +27,11 @@ import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
 
+import deny as deny_module
+
 FILENAME = ".slop.toml"
 MAX_BYTES = 64_000
-KNOWN = {"sandbox", "read_only_paths", "providers", "allowed_commands"}
+KNOWN = {"sandbox", "read_only_paths", "providers", "allowed_commands", "deny"}
 SAFE_ENTRY = re.compile(r"[A-Za-z0-9_./:=@%+,\- ]+")
 # Programs that run other programs or shells: allowing them would allow anything.
 WRAPPERS = {"sh", "bash", "zsh", "dash", "ksh", "fish", "csh", "tcsh", "env", "sudo", "doas", "su",
@@ -45,6 +48,7 @@ class Settings:
     read_only_paths: list[str] = field(default_factory=list)
     providers: list[str] = field(default_factory=list)
     allowed_commands: list[str] = field(default_factory=list)
+    deny: list[str] = field(default_factory=list)          # patterns the model may never see
     needs_trust: list[str] = field(default_factory=list)   # human-readable weakening items
     notes: list[str] = field(default_factory=list)         # warnings about the file itself
     digest: str = ""
@@ -148,6 +152,20 @@ def parse(text: str) -> Settings:
                                          "would run without asking")
             if len(cmds) > MAX_ALLOWED:
                 s.notes.append(f"{FILENAME}: only the first {MAX_ALLOWED} allowed commands are used")
+    deny = data.get("deny")
+    if deny is not None:
+        if not isinstance(deny, list) or not all(isinstance(d, str) for d in deny):
+            s.notes.append(f"{FILENAME}: deny must be a list of strings; ignored")
+        else:
+            for raw in deny[:deny_module.MAX_PATTERNS]:
+                entry = raw.strip()
+                problem = deny_module.check_pattern(entry)
+                if problem:
+                    s.notes.append(f"{FILENAME}: deny entry '{raw.strip()[:40]}' {problem}; ignored")
+                elif entry not in s.deny:
+                    s.deny.append(entry)
+            if len(deny) > deny_module.MAX_PATTERNS:
+                s.notes.append(f"{FILENAME}: only the first {deny_module.MAX_PATTERNS} deny entries are used")
     names = data.get("providers")
     if names is not None:
         if not isinstance(names, list) or not all(isinstance(n, str) for n in names):
@@ -198,6 +216,7 @@ def apply(s: Settings, shell_module) -> None:
     shell_module.project_mode = s.sandbox
     shell_module.project_ro = list(s.read_only_paths)
     shell_module.project_allowed = list(s.allowed_commands)
+    deny_module.set_patterns(s.deny)
 
 
 def describe(s: Settings) -> str:
@@ -207,6 +226,7 @@ def describe(s: Settings) -> str:
     lines.append(f"  sandbox: {s.sandbox or '(not set)'}")
     lines.append(f"  read-only paths: {', '.join(s.read_only_paths) or '(none)'}")
     lines.append(f"  allowed commands: {', '.join(s.allowed_commands) or '(none)'}")
+    lines.append(f"  deny (hidden from the model): {', '.join(s.deny) or '(none)'}")
     lines.append(f"  providers: {', '.join(s.providers) or '(not set)'}")
     lines += [f"  note: {n}" for n in s.notes]
     return "\n".join(lines)

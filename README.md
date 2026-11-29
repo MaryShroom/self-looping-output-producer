@@ -90,6 +90,12 @@ touching secrets, piping to a shell, ...), still asks.
   binary files, pipes and devices are refused. A huge file is never loaded into memory.
 - `grep` and `glob` skip `.git`, virtual environments, `node_modules` and caches, skip binary
   files and files over 1 MB, and stop after a result cap or a time budget (and say so).
+- They also skip whatever your `.gitignore` files exclude (build output, dependencies, logs), including
+  nested `.gitignore` files and `.git/info/exclude`, using the same rules as git (checked against real
+  git in the tests). A search that finds nothing says when `.gitignore` rules were applied; the model
+  can pass `include_ignored=true` to search those files too, and pointing `path` straight at an
+  ignored folder searches it. Not read: your global ignore file. Files git tracks despite a matching
+  pattern are still treated as ignored. Nothing runs `git`.
 - Tool arguments are type-checked; a wrong call gets a clear error the model can fix, and four
   failed calls in a row stop the turn.
 - A turn is limited to 15 tool round-trips.
@@ -195,6 +201,7 @@ sandbox = "on"                      # off | auto | on
 read_only_paths = ["~/docs/api"]    # extra folders the sandbox may read (never write)
 providers = ["groq", "ollama"]      # try these first, in this order
 allowed_commands = ["pytest", "git status", "git diff"]   # run without asking
+deny = ["secrets/", "*.pem", "super_secret.txt"]           # the model may never see these
 ```
 
 `allowed_commands` skips the `Run this command?` question for commands you use all the time. An entry
@@ -206,8 +213,19 @@ file. Shells and wrappers (`bash`, `env`, `sudo`, `xargs`, ...) are refused as e
 narrow: `pytest` lets the model pass any arguments, and an interpreter such as `python` lets it run
 any code, though only inside the sandbox.
 
-`/config` shows what is in effect. A project file may only make SLOP safer without asking: `providers`
-and `sandbox = "auto"`/`"on"` apply silently. `sandbox = "off"`, `read_only_paths` and `allowed_commands` show you what they
+`deny` hides files and folders from the model. Entries use `.gitignore` pattern syntax relative to the
+project: a plain name matches at any depth, `/name` only at the top, a trailing `/` means folders, and
+`*`, `?`, `[a-z]` and `**` work as usual (no `!` or `#` lines). A denied path is refused by `read_file`,
+`write_file`, `edit_file`, `list_files`, `grep` and `glob`, and it is left out of listings and search
+results (`include_ignored` does not override it). Links cannot get round it: the path as written and
+where it really points are both checked. Inside the sandbox, `bash` sees a denied file as empty and a
+denied folder as empty too. Limits: a command that runs *without* the sandbox cannot be held back (SLOP
+says so when it asks), the sandbox cannot forbid a *new* file whose name matches, matching is
+case-sensitive, and the model can still propose editing `.slop.toml` itself (you see the diff; a change
+only takes effect when SLOP restarts). `.gitignore` is not protection: it only keeps files out of search.
+
+`/config` shows what is in effect. A project file may only make SLOP safer without asking: `providers`,
+`deny` and `sandbox = "auto"`/`"on"` apply silently. `sandbox = "off"`, `read_only_paths` and `allowed_commands` show you what they
 want and need a typed `yes`; the answer is remembered only for that exact file content, so editing the
 file asks again (`~/.config/slop/trusted.json`). Auto-approve is never a project setting. Your own
 `SLOP_SANDBOX` and `PROVIDERS` variables win over the file. Requires Python 3.11+.
@@ -216,11 +234,11 @@ file asks again (`~/.config/slop/trusted.json`). Auto-approve is never a project
 
 - `main.py` — startup, `.env` loading and the input loop
 - `commands.py` — slash commands you type (`/auto`, `/sandbox`, `/sessions`, `/resume`, `/help`, ...)
-- `config.py` — the per-project `.slop.toml` and its trust rule
+- `config.py` — the per-project `.slop.toml` and its trust rule; `deny.py` — its deny list
 - `sessions.py` — saving and resuming conversations
 - `agent.py` — the agent loop (model -> tools -> model ...)
 - `tools.py` — tool implementations, schemas, argument checking, approval prompts
-- `search.py` — `grep` and `glob`
+- `search.py` — `grep` and `glob`; `gitignore.py` — the `.gitignore` reader they use
 - `shell.py` — the `bash` tool and the bubblewrap sandbox
 - `providers/` — Gemini and OpenAI-compatible adapters, the failover wrapper, `waiting.py` (the "waiting" line), `context.py` (fits history to each provider's limit) and `mock.py` (offline test model)
 

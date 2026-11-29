@@ -31,11 +31,13 @@
 - [x] `allowed_commands` in `.slop.toml`: plain-word commands run without asking inside the sandbox (typed-yes trust rule)
 - [x] Gemini rejoins after another provider's tool calls and on resumed sessions (documented placeholder thought
       signature; if refused, it is skipped for the session as before)
+- [x] `.gitignore`-aware `grep`/`glob` (nested files, `info/exclude`, `include_ignored=true` to override; matched against real git in tests)
+- [x] `deny` list in `.slop.toml` (files the model may never see: all file tools, search, and the sandbox)
+- [x] Empty grep/glob results name the ignored files that do match (so the model does not conclude "not found")
 - [x] Offline test suite (fake providers, fake bwrap, real-bwrap tests that skip when unavailable)
 
 ## Next
-- [ ] Confirm the Gemini placeholder signature live (`openrouter` tool call, then Gemini in the same
-      session) and note the SDK encoding that worked in MODELS.md
+- [ ] Confirm denied *folders* now fail with `Permission denied` live under the real sandbox (mode 000); denied files are confirmed
 - [ ] Dogfood: use SLOP on a real task in its own repo (add a test, refactor something) and log where
       it fails; add the results to MODELS.md
 - [ ] The occasional "stuck after asking" report: needs a reproduction (note the last line shown, how
@@ -51,7 +53,7 @@
 - [ ] Count real tokens (provider usage numbers) instead of characters
 - [ ] TUI / GUI (long commands and diffs do not fit a small terminal window)
 - [ ] Image support: a `view_image` tool for models with vision, and a clear message otherwise
-- [ ] `.gitignore`-aware search, and optional ripgrep acceleration when `rg` is installed
+- [ ] Optional ripgrep acceleration for `grep` when `rg` is installed
 - [ ] Stream replies as they arrive (needs a plan for a stream that fails halfway and then fails over)
 - [ ] Automatically prune old saved sessions (keep-last-N setting)
 

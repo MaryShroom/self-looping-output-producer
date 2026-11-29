@@ -13,6 +13,7 @@ command can do.
 | The project folder | the only writable place |
 | Your home folder (`~/.ssh`, other projects, ...) | **not visible** |
 | `.env` files in the project | **unreadable**: they are listed, but reading one fails with "Permission denied" |
+| files and folders on the project's `deny` list (`.slop.toml`) | **unopenable**: a denied file or folder fails with "Permission denied" (folders need bwrap 0.5+); if the project is too big to scan for them, the command is refused |
 | `.git/hooks`, `.git/config` | read-only |
 | Network | **off** (unless you turn it on) |
 | Timeout / Ctrl-C | kills the command and everything it started |

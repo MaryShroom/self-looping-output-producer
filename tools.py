@@ -8,6 +8,7 @@ import os
 import sys
 from pathlib import Path
 
+import deny
 import search
 import shell
 
@@ -35,6 +36,14 @@ def _safe(path: str) -> Path:
     p = (ROOT / path).resolve()
     if p != ROOT and ROOT not in p.parents:
         raise ValueError("path is outside the working directory")
+    if deny.active():
+        # Check the path as written as well as where it really points, so a link cannot get around it.
+        lexical = Path(os.path.normpath(ROOT / path))
+        for candidate in (lexical, p):
+            if candidate != ROOT and ROOT in candidate.parents and \
+                    deny.is_denied(candidate.relative_to(ROOT).as_posix(), candidate.is_dir()):
+                raise ValueError("this path is on the project's deny list (.slop.toml); "
+                                 "it cannot be read, listed, searched or changed")
     return p
 
 
@@ -249,7 +258,11 @@ def read_file(path: str, offset=1, limit=DEFAULT_READ_LINES) -> str:
 
 
 def list_files(path: str = ".") -> str:
-    entries = sorted(_safe(path).iterdir())
+    base = _safe(path)
+    entries = sorted(base.iterdir())
+    if deny.active():
+        entries = [e for e in entries
+                   if not deny.is_denied(e.relative_to(ROOT).as_posix(), e.is_dir())]
     return "\n".join(e.name + ("/" if e.is_dir() else "") for e in entries) or "(empty)"
 
 
@@ -306,15 +319,17 @@ def edit_file(path: str, old_text: str, new_text: str) -> str:
 
 
 def grep_tool(pattern: str, path: str = ".", include=None, ignore_case=False, literal=False,
-              max_results=search.DEFAULT_GREP_RESULTS) -> str:
+              max_results=search.DEFAULT_GREP_RESULTS, include_ignored=False) -> str:
     target = _safe(path)
     if _is_secret(target):
         raise ValueError("refusing to search a secrets file")
-    return search.grep_files(ROOT, target, pattern, include, ignore_case, literal, max_results)
+    return search.grep_files(ROOT, target, pattern, include, ignore_case, literal, max_results,
+                             include_ignored)
 
 
-def glob_tool(pattern: str, path: str = ".", max_results=search.DEFAULT_GLOB_RESULTS) -> str:
-    return search.find_files(ROOT, _safe(path), pattern, max_results)
+def glob_tool(pattern: str, path: str = ".", max_results=search.DEFAULT_GLOB_RESULTS,
+              include_ignored=False) -> str:
+    return search.find_files(ROOT, _safe(path), pattern, max_results, include_ignored)
 
 
 def bash(command: str, timeout: int = shell.DEFAULT_TIMEOUT) -> str:
@@ -425,7 +440,7 @@ TOOL_SPECS = [
         "description": (
             "Search the contents of files for a regular expression (Python syntax). Returns "
             "matching lines as 'path:line: text'. Skips .git, virtual environments, "
-            "node_modules, binary files, files over 1 MB and .env files. Use `include` to limit "
+            "node_modules, anything .gitignore excludes, binary files, files over 1 MB and .env files. Use `include` to limit "
             "which files are searched (for example '*.py'); use read_file to see a file in full."
         ),
         "parameters": {
@@ -449,6 +464,11 @@ TOOL_SPECS = [
                     "type": "integer",
                     "description": "Maximum matching lines to return (default 100, max 500).",
                 },
+                "include_ignored": {
+                    "type": "boolean",
+                    "description": "Also search files that .gitignore excludes (build output, "
+                                   "dependencies). Default false.",
+                },
             },
             "required": ["pattern"],
         },
@@ -459,7 +479,7 @@ TOOL_SPECS = [
             "Find files by name pattern. Examples: '**/*.py' (all Python files), "
             "'tests/test_*.py', '*.{md,txt}'. A pattern without '/' (like '*.py') matches file "
             "names at any depth. Returns paths relative to the project root; skips .git, "
-            "virtual environments and node_modules."
+            "virtual environments, node_modules and anything .gitignore excludes."
         ),
         "parameters": {
             "type": "object",
@@ -472,6 +492,10 @@ TOOL_SPECS = [
                 "max_results": {
                     "type": "integer",
                     "description": "Maximum paths to return (default 200, max 1000).",
+                },
+                "include_ignored": {
+                    "type": "boolean",
+                    "description": "Also list files that .gitignore excludes. Default false.",
                 },
             },
             "required": ["pattern"],

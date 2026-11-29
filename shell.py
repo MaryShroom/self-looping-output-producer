@@ -36,6 +36,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import deny
+
 DEFAULT_TIMEOUT = 30
 MAX_TIMEOUT = 120
 HEAD_CHARS = 6000
@@ -161,7 +163,7 @@ def secret_files(root) -> list[str]:
     return sorted(found)
 
 
-def bwrap_argv(command: str, cwd, network: bool) -> list[str]:
+def bwrap_argv(command: str, cwd, network: bool, hidden=None) -> list[str]:
     cwd = str(Path(cwd).resolve())
     a = ["bwrap", "--die-with-parent", "--new-session", "--unshare-all"]
     if network:
@@ -185,6 +187,11 @@ def bwrap_argv(command: str, cwd, network: bool) -> list[str]:
         a += ["--ro-bind-try", protected, protected]
     for secret in secret_files(cwd):
         a += ["--ro-bind", "/dev/null", secret]
+    files, folders = hidden if hidden is not None else deny.masks(cwd)   # the project's deny list
+    for path in files:
+        a += ["--ro-bind", "/dev/null", path]
+    for path in folders:
+        a += ["--perms", "000", "--tmpfs", path]    # an empty folder nobody may open (needs bwrap 0.5+)
     a += ["--setenv", "HOME", "/tmp/home", "--setenv", "TMPDIR", "/tmp", "--chdir", cwd]
     a += ["--", "bash", "-c", command]
     return a
@@ -400,6 +407,14 @@ def _collect(proc: subprocess.Popen) -> str:
     return out.decode("utf-8", errors="replace")
 
 
+DENY_NOTE = ("\n[SLOP: some files and folders in this project are on its deny list and cannot be opened "
+             "by commands. This is intended; do not try to get around it.]")
+
+
+OLD_BWRAP_NOTE = ("\n[SLOP: your bubblewrap is too old to hide denied folders (it needs 0.5 or newer; "
+                  "check `bwrap --version`). Update it, or remove folders from `deny`.]")
+
+
 def run_command(command: str, timeout=DEFAULT_TIMEOUT, cwd=None) -> str:
     if command is not None and not isinstance(command, str):
         raise ValueError("command must be a string")
@@ -415,11 +430,22 @@ def run_command(command: str, timeout=DEFAULT_TIMEOUT, cwd=None) -> str:
     use_bwrap, label, error = _plan()
     if error:
         return error
-    if not _approve(command, timeout, cwd, warnings_for(command), label):
+    warnings = warnings_for(command)
+    hidden = None
+    if deny.active():
+        if use_bwrap:
+            try:
+                hidden = deny.masks(cwd or os.getcwd())      # fail before asking, not after
+            except ValueError as e:
+                return f"error: {e}"
+        else:
+            warnings.append("not sandboxed, so the project's deny list (.slop.toml) is NOT enforced "
+                            "for this command")
+    if not _approve(command, timeout, cwd, warnings, label):
         return DECLINED
 
     if use_bwrap:
-        argv = bwrap_argv(command, cwd or os.getcwd(), network_allowed())
+        argv = bwrap_argv(command, cwd or os.getcwd(), network_allowed(), hidden)
     else:
         argv = [shutil.which("bash") or "/bin/sh", "-c", command]
     proc = subprocess.Popen(
@@ -434,6 +460,11 @@ def run_command(command: str, timeout=DEFAULT_TIMEOUT, cwd=None) -> str:
     try:
         out, _ = proc.communicate(timeout=timeout)
         text = truncate(out.decode("utf-8", errors="replace"))
+        if hidden and (hidden[0] or hidden[1]):
+            if "Permission denied" in text:
+                text += DENY_NOTE
+            elif hidden[1] and "--perms" in text:
+                text += OLD_BWRAP_NOTE
         return f"exit code: {proc.returncode}\n{text}".rstrip()
     except subprocess.TimeoutExpired:
         _kill_group(proc)
