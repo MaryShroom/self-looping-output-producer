@@ -2,6 +2,7 @@
 import os
 import sys
 
+from . import models
 from .base import Reply, ToolCall
 from .fallback import FallbackProvider
 
@@ -11,6 +12,9 @@ OPENAI_COMPAT = {
     "cerebras": ("https://api.cerebras.ai/v1", "CEREBRAS_API_KEY", "CEREBRAS_MODEL"),
     "openrouter": ("https://openrouter.ai/api/v1", "OPENROUTER_API_KEY", "OPENROUTER_MODEL"),
     "ollama": ("http://localhost:11434/v1", None, "OLLAMA_MODEL"),  # local, no key needed
+    # Anthropic's OpenAI-compatible endpoint. Anthropic describes it as meant for testing and
+    # comparing models, not as a long-term production route; tools and max_tokens are supported.
+    "anthropic": ("https://api.anthropic.com/v1/", "ANTHROPIC_API_KEY", "ANTHROPIC_MODEL"),
 }
 
 
@@ -24,7 +28,7 @@ def _env(name: str) -> str:
 
 # Longest reply (in tokens) a provider may generate. Local small models can get stuck
 # repeating themselves until the request times out; a cap stops that. Others: no cap.
-DEFAULT_MAX_TOKENS = {"ollama": 4096}
+DEFAULT_MAX_TOKENS = {"ollama": 4096, "anthropic": 8192}
 
 
 def _max_tokens(name: str):
@@ -78,6 +82,16 @@ def _api_key(name: str, key_var):
     return _env(f"{name.upper()}_API_KEY") or "ollama"
 
 
+def _extra_headers(name: str) -> dict:
+    """Anthropic keys that are not tied to a workspace need this header (see their docs)."""
+    workspace = _env("ANTHROPIC_WORKSPACE_ID") if name == "anthropic" else ""
+    return {"anthropic-workspace-id": workspace} if workspace else {}
+
+
+def _only_reliable() -> bool:
+    return _env("SLOP_ONLY_RELIABLE").lower() in ("1", "true", "on", "yes")
+
+
 def _build_one(name: str):
     if name == "gemini":
         key = _env("GEMINI_API_KEY") or _env("GOOGLE_API_KEY")
@@ -111,7 +125,7 @@ def _build_one(name: str):
 
             provider = OpenAICompatProvider(
                 name, _env(f"{name.upper()}_BASE_URL") or default_url, key, model,
-                max_tokens=_max_tokens(name),
+                max_tokens=_max_tokens(name), headers=_extra_headers(name),
             )
             provider.context_chars = _context_chars(name)
             return provider
@@ -129,9 +143,17 @@ def build_provider(names: list[str] | None = None) -> FallbackProvider:
     providers = []
     for n in names:
         try:
-            providers.append(_build_one(n))
+            built = _build_one(n)
         except ConfigError as e:
             print(f"warning: skipping {n}: {e}", file=sys.stderr)
+            continue
+        note = models.weak_note(built)
+        if note and _only_reliable():
+            print(f"warning: skipping {n}: {note} (SLOP_ONLY_RELIABLE is on)", file=sys.stderr)
+            continue
+        if note:
+            print(f"warning: {n}: {note}", file=sys.stderr)
+        providers.append(built)
     if not providers:
         raise SystemExit("No usable provider. Check PROVIDERS and your .env (see .env.example).")
     return FallbackProvider(providers)

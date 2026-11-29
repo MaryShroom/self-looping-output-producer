@@ -32,6 +32,8 @@ class MockProvider:
         text = (last.get("text") or "").replace(context.DROP_NOTE, "").strip()
         word, _, rest = text.partition(" ")
         word, rest = word.lower(), rest.strip()
+        if text.lower().startswith("call the ping tool"):          # /providers test
+            return self._call("ping", {"note": "pong"})
         if word == "fail":
             raise MockUnavailable("503 UNAVAILABLE (mock: you asked it to fail)")
         if word == "empty":

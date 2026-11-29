@@ -173,6 +173,17 @@ def test_402_needs_credits_skips_that_provider_for_the_session():
     assert a.calls == 1                                            # never tried again
 
 
+def test_anthropics_400_billing_error_is_treated_like_402():
+    a = Fake("a", [FakeErr(400, "Your credit balance is too low to access the Anthropic API.")])
+    b = Fake("b")
+    fb, log, sleeps, now = make([a, b])
+    assert fb.generate("s", [], []).provider == "b"
+    assert any("[a] needs credits or a subscription" in line for line in log), log
+    now[0] = 10_000.0
+    fb.generate("s", [], [])
+    assert a.calls == 1
+
+
 def test_402_alone_gives_a_clear_final_error():
     a = Fake("a", [FakeErr(402, "402 Add usage credits")])
     fb, *_ = make([a])

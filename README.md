@@ -33,15 +33,23 @@ SLOP talks to several providers and fails over between them, in the order of `PR
 | Groq       | `GROQ_API_KEY`, `GROQ_MODEL`                     |
 | Cerebras   | `CEREBRAS_API_KEY`, `CEREBRAS_MODEL`             |
 | OpenRouter | `OPENROUTER_API_KEY`, `OPENROUTER_MODEL`         |
+| Anthropic  | `ANTHROPIC_API_KEY`, `ANTHROPIC_MODEL` (needs credits; uses Anthropic's OpenAI-compatible endpoint, which they call a testing route) |
 | Ollama     | local needs no key: `OLLAMA_MODEL`. Another machine or ollama.com: also `OLLAMA_BASE_URL` (ending in `/v1`) and `OLLAMA_API_KEY` |
 
 ```
 PROVIDERS=openrouter,gemini,groq,ollama
 ```
 
+`/providers` shows the chain and each provider's state. `/providers test` sends one tiny request to each
+provider and tells you whether SLOP can connect, and whether the model actually makes a tool call, which
+is the thing a coding assistant needs. It costs a few tokens per provider.
+
+Not every model can drive tools. Models under 7 billion parameters are flagged with a warning at startup,
+and `SLOP_ONLY_RELIABLE=on` leaves them out of the chain. What has been tried is in [MODELS.md](MODELS.md).
+
 If a provider is overloaded or rate-limited, SLOP moves to the next one straight away and prints
 which one answered and how long it took. A provider that keeps failing is put on a cooldown; one
-with a bad key or unknown model is skipped for the rest of the session.
+with a bad key, an unknown model or an account that needs credits is skipped for the rest of the session.
 
 ## Tools
 
@@ -181,6 +189,7 @@ The three real-sandbox tests skip themselves when bubblewrap is not usable.
 | `SLOP_SANDBOX`             | `auto` (default), `on`, `off`                              |
 | `SLOP_SANDBOX_NETWORK`     | `off` (default) or `on`                                    |
 | `SLOP_SANDBOX_RO`          | Extra read-only folders inside the sandbox                 |
+| `SLOP_ONLY_RELIABLE`       | `on` leaves models under 7B parameters out of the chain     |
 | `SLOP_SHOW_OUTPUT`         | `off` hides the `\|` result previews                       |
 | `<PROVIDER>_CONTEXT_CHARS` | Request size limit in characters (`SLOP_CONTEXT_CHARS` for all) |
 | `<PROVIDER>_MAX_TOKENS`    | Cap on reply length (Ollama defaults to 4096)              |

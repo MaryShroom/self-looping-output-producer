@@ -44,6 +44,12 @@ def test_mock_is_available_without_any_key():
     assert [p.name for p in chain.providers] == ["mock"]
 
 
+def test_the_mock_passes_the_providers_test():
+    from providers.check import probe
+    r = probe(MockProvider())
+    assert r["ok"] and r["tool_call"]
+
+
 def test_read_small_file_uses_the_real_tool():
     p = Project()
     p.say("read small.txt")

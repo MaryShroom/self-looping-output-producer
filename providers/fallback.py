@@ -64,6 +64,16 @@ class FallbackProvider:
         self._warned_small: set[str] = set()
         self._seen_len: dict[str, int] = {}
 
+    def status(self) -> list[dict]:
+        """One entry per provider, for /providers."""
+        now = self._clock()
+        return [{
+            "name": p.name,
+            "model": getattr(p, "model", None),
+            "disabled": self._disabled.get(p.name),
+            "cooldown": max(0.0, self._down_until.get(p.name, 0) - now),
+        } for p in self.providers]
+
     def _order(self) -> list:
         """Healthy providers first (in configured order), cooling-down ones last.
         Providers disabled for a bad key/model are left out entirely."""

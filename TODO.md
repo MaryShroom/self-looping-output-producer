@@ -19,14 +19,20 @@
 - [x] Gemini that rejects another provider's tool calls (400 thought_signature) is skipped for the session
 - [x] `/auto files|shell on|off` switch (shell auto-approve only for sandboxed, safe-looking commands)
 - [x] `grep` and `glob` (pure Python, capped, skips noise folders)
+- [x] Models that cannot use tools reliably: <7B flagged at startup, `SLOP_ONLY_RELIABLE` to drop them, MODELS.md
+- [x] `/providers` and `/providers test` (connection and tool-call check per provider)
+- [x] Anthropic provider (OpenAI-compatible endpoint); a billing error is treated as "needs credits"
 - [x] Offline `mock` provider (`PROVIDERS=mock`) for trying SLOP and testing trimming, approvals and failover without an API
 - [x] Empty model replies and failed turns (all providers down, Ctrl+C) leave no stray messages in the history
 - [x] Offline test suite (fake providers, fake bwrap, real-bwrap tests that skip when unavailable)
 
 ## Next
-- [ ] Only list models with reliable tool calling in the fallback chain (document which ones)
+- [ ] Try the Anthropic provider with a funded key and record the result in MODELS.md
+- [ ] Grow MODELS.md with more tested models (run `/providers test` plus a few real tasks)
 
 ## Later
+- [ ] Native Anthropic Messages API adapter (Anthropic calls the OpenAI-compatible route a testing aid,
+      not a production one)
 - [ ] Summarise dropped turns (a model-written recap) instead of just leaving them out; could grow
       into notes that persist between sessions
 - [ ] Count real tokens (provider usage numbers) instead of characters

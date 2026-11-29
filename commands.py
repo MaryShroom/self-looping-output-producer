@@ -7,7 +7,8 @@ approval prompts.
 """
 import shell
 import tools
-from providers import context
+from providers import context, models
+from providers.check import probe
 
 ask = input  # replaceable in tests
 
@@ -18,6 +19,9 @@ HELP = (
     "  /auto shell on|off  run sandboxed, safe-looking commands without asking\n"
     "  /auto off           turn both off\n"
     "  /sandbox ...        shell sandbox settings (try /sandbox)\n"
+    "  /providers          the provider chain: model, state, tool-calling warnings\n"
+    "  /providers test     one tiny live request per provider: can SLOP connect, and does the\n"
+    "                      model make a tool call? (costs a few tokens each)\n"
     "  /context            how big the conversation is, and each provider's limit\n"
     "  /clear              forget the conversation so far and start fresh\n"
     "  /help               this text\n"
@@ -104,6 +108,44 @@ def context_status(history, provider) -> str:
     return "\n".join(lines)
 
 
+def providers_status(chain) -> str:
+    lines = []
+    for entry, p in zip(chain.status(), chain.providers):
+        if entry["disabled"]:
+            state = f"skipped this session ({entry['disabled']})"
+        elif entry["cooldown"] > 0:
+            state = f"cooling down for {entry['cooldown']:.0f}s after errors"
+        else:
+            state = "ready"
+        lines.append(f"  {entry['name']:<11} {str(entry['model'] or '-'):<34} {state}")
+        if models.weak_note(p):
+            lines.append("              ! very small model: tool calls are unreliable (see MODELS.md)")
+    lines.append("(/providers test checks the connection and tool calling with one tiny request each)")
+    return "\n".join(lines)
+
+
+def providers_test(chain, only=None) -> str:
+    targets = [p for p in chain.providers if only is None or p.name == only]
+    if not targets:
+        known = ", ".join(p.name for p in chain.providers)
+        return f"no provider named {only!r} in the chain (it has: {known})"
+    print(f"testing {len(targets)} provider(s) with one tiny request each ...")
+    reached = tool_ok = 0
+    try:
+        for p in targets:
+            r = probe(p)
+            reached += r["reached"]
+            tool_ok += r["tool_call"]
+            if r["ok"]:
+                verdict = "tool call: yes" if r["tool_call"] else "tool call: NO - " + r["detail"]
+                print(f"  {r['name']:<11} ok      {r['seconds']:>5.1f}s  {verdict}")
+            else:
+                print(f"  {r['name']:<11} FAILED  {r['seconds']:>5.1f}s  {r['detail']}")
+    except KeyboardInterrupt:
+        print("  (interrupted)")
+    return f"done: {reached} of {len(targets)} reached, {tool_ok} made the tool call."
+
+
 def handle_slash(line: str, history=None, provider=None):
     """Returns the text to print, or None when the line is not a command we know."""
     parts = line.strip().split()
@@ -114,6 +156,12 @@ def handle_slash(line: str, history=None, provider=None):
         return shell.handle_slash(line)
     if name == "/auto":
         return _auto(args)
+    if name == "/providers" and provider is not None:
+        if not args:
+            return providers_status(provider)
+        if args[0] == "test" and len(args) <= 2:
+            return providers_test(provider, args[1] if len(args) == 2 else None)
+        return "usage: /providers   or   /providers test [name]"
     if name == "/context" and history is not None:
         return context_status(history, provider)
     if name == "/clear" and history is not None:

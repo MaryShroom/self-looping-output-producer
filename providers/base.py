@@ -75,10 +75,37 @@ def is_provider_fatal(exc: Exception) -> bool:
     return _status(exc) in PROVIDER_FATAL_CODES
 
 
+# Anthropic has reported an empty balance as HTTP 400 (type account_billing_error) as well as 402
+# (billing_error), so the text is checked too.
+_BILLING_TEXT = ("credit balance is too low", "insufficient credits", "billing_error",
+                 "plans and billing")
+
+
 def is_payment_required(exc: Exception) -> bool:
-    """True for HTTP 402: the account needs credits or a subscription. Retrying cannot help,
-    so the provider is skipped for the rest of the session."""
-    return _status(exc) == 402
+    """True when the account needs credits or a subscription (HTTP 402, or Anthropic's 400
+    billing error). Retrying cannot help, so the provider is skipped for the rest of the session."""
+    code = _status(exc)
+    if code == 402:
+        return True
+    return code == 400 and any(t in str(exc).lower() for t in _BILLING_TEXT)
+
+
+def describe_error(exc: Exception):
+    """(server_was_reached, plain-words description) for `/providers test`."""
+    code = _status(exc)
+    if is_payment_required(exc):
+        return True, "the server was reached, but the account needs credits or a subscription"
+    if code in (401, 403):
+        return True, "the server was reached, but it rejected the key"
+    if code == 404:
+        return True, "the server was reached, but it does not know the model or address"
+    if is_rate_limited(exc):
+        return True, "the server was reached, but you are rate limited right now"
+    if code and code >= 500:
+        return True, "the server was reached, but it is overloaded or down"
+    if code:
+        return True, f"the server was reached, but it rejected the request (HTTP {code})"
+    return False, "could not reach the server (network, address or timeout)"
 
 
 def is_history_rejected(exc: Exception) -> bool:

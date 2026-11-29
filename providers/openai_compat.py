@@ -5,7 +5,8 @@ from .base import Reply, ToolCall
 
 
 class OpenAICompatProvider:
-    def __init__(self, name, base_url, api_key, model, timeout=30, client=None, max_tokens=None):
+    def __init__(self, name, base_url, api_key, model, timeout=30, client=None, max_tokens=None,
+                 headers=None):
         self.name = name
         self.model = model
         self.max_tokens = max_tokens  # cap on one reply's length (stops runaway loops)
@@ -13,7 +14,8 @@ class OpenAICompatProvider:
             from openai import OpenAI  # imported here so the module loads without the SDK
 
             # max_retries=0: FallbackProvider owns the retry/backoff policy.
-            client = OpenAI(base_url=base_url, api_key=api_key, timeout=timeout, max_retries=0)
+            client = OpenAI(base_url=base_url, api_key=api_key, timeout=timeout, max_retries=0,
+                            default_headers=headers or None)
         self.client = client
 
     def _to_messages(self, system: str, history: list[dict]) -> list[dict]:
