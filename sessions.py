@@ -5,9 +5,9 @@ per project (the folder you launch from), readable only by you. They hold the co
 plain text: what you typed, the model's replies and the tool output it saw. Delete a file to
 forget that session.
 
-Not saved: provider-private data (`raw`), which is not plain text. The one visible effect:
-Gemini cannot continue a resumed conversation that already contains tool calls (it needs
-signatures it no longer has), so SLOP skips Gemini for that session and says so.
+Not saved: provider-private data (`raw`), which is not plain text. Gemini therefore sees the
+saved tool calls as ones it did not write and gets the placeholder thought signature for them
+(see providers/gemini.py); if it still refuses, SLOP skips it for the session.
 """
 import hashlib
 import json
@@ -165,7 +165,3 @@ class Session:
                 return None, f"no session '{ref[:40]}' (see /sessions)"
         data = json.loads((self.dir / f"{pick['id']}.json").read_text(encoding="utf-8"))
         return data["history"], pick["id"]
-
-
-def uses_tools(history) -> bool:
-    return any(m.get("tool_calls") for m in history if m.get("role") == "assistant")

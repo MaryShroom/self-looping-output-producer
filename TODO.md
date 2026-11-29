@@ -29,9 +29,13 @@
 - [x] "waiting for <provider> ... Ns" line while a reply is slow (tells slow from hung); Ctrl+C cancels
 - [x] Sessions sorted by last save; `/sessions delete <n>`
 - [x] `allowed_commands` in `.slop.toml`: plain-word commands run without asking inside the sandbox (typed-yes trust rule)
+- [x] Gemini rejoins after another provider's tool calls and on resumed sessions (documented placeholder thought
+      signature; if refused, it is skipped for the session as before)
 - [x] Offline test suite (fake providers, fake bwrap, real-bwrap tests that skip when unavailable)
 
 ## Next
+- [ ] Confirm the Gemini placeholder signature live (`openrouter` tool call, then Gemini in the same
+      session) and note the SDK encoding that worked in MODELS.md
 - [ ] Dogfood: use SLOP on a real task in its own repo (add a test, refactor something) and log where
       it fails; add the results to MODELS.md
 - [ ] The occasional "stuck after asking" report: needs a reproduction (note the last line shown, how
@@ -45,13 +49,10 @@
 - [ ] Summarise dropped turns (a model-written recap) instead of just leaving them out; could grow
       into notes that persist between sessions
 - [ ] Count real tokens (provider usage numbers) instead of characters
-- [ ] Let Gemini rejoin mid-conversation after another provider's tool calls (placeholder
-      thought signature; check Google's docs first)
 - [ ] TUI / GUI (long commands and diffs do not fit a small terminal window)
 - [ ] Image support: a `view_image` tool for models with vision, and a clear message otherwise
 - [ ] `.gitignore`-aware search, and optional ripgrep acceleration when `rg` is installed
 - [ ] Stream replies as they arrive (needs a plan for a stream that fails halfway and then fails over)
-- [ ] Resume Gemini conversations with tool calls (needs the thought-signature item above)
 - [ ] Automatically prune old saved sessions (keep-last-N setting)
 
 ## Known limits

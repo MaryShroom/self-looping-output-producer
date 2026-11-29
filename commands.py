@@ -195,11 +195,7 @@ def resume(args, history, provider, session) -> str:
             return "not resumed."
     history[:] = loaded
     session.id = ident
-    note = ""
-    if sessions.uses_tools(history) and hasattr(provider, "skip") and provider.skip(
-            "gemini", "cannot continue a resumed conversation that holds tool calls"):
-        note = "\n(gemini is skipped for this session: it cannot continue saved tool calls)"
-    return f"resumed {ident}: {len(history)} messages.{note}"
+    return f"resumed {ident}: {len(history)} messages."
 
 
 def handle_slash(line: str, history=None, provider=None, session=None, settings=None):

@@ -174,9 +174,17 @@ python main.py --resume     start with the newest saved conversation
 
 Files are in `~/.local/state/slop/sessions/<project>/` (or `$XDG_STATE_HOME`), one folder per project
 you launch from, readable only by you. They hold the conversation as plain text, including tool
-output the model saw; delete a file to forget it. Provider-private data is not saved, so Gemini
-cannot continue a resumed conversation that already has tool calls and is skipped for that session
-(the other providers carry on).
+output the model saw; delete a file to forget it. Provider-private data is not saved, so Gemini sees
+the saved tool calls as ones it did not write (see "Gemini and other providers' tool calls" below).
+
+### Gemini and other providers' tool calls
+
+Gemini 3+ wants a "thought signature" on tool calls. Calls written by another provider (after a
+failover, e.g. `openrouter -> gemini`) or loaded from a saved session have none. For those, SLOP sends
+the placeholder value Google documents for this case (`skip_thought_signature_validator`); Gemini's own
+messages are sent back unchanged. Google describes the placeholder as a last resort, so Gemini may
+reason slightly worse about tool calls it did not write. If Gemini still refuses the conversation, SLOP
+falls back to skipping it for the rest of the session, as before, and says so once.
 
 ## Project config
 

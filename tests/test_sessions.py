@@ -145,31 +145,14 @@ def test_delete_command_asks_first():
         commands.ask = old
 
 
-class FakeFallback:
-    def __init__(self):
-        self.skipped = []
-
-    def skip(self, name, reason):
-        self.skipped.append(name)
-        return True
-
-
-def test_resume_command_replaces_history_and_skips_gemini_when_tools_were_used():
+def test_resume_command_replaces_history_and_keeps_every_provider_available():
     s = make()
     s.save(HIST)
     s.id = "other"
-    history, p = [], FakeFallback()
-    out = commands.handle_slash("/resume", history, p, s)
-    assert "resumed" in out and len(history) == 4 and p.skipped == ["gemini"] and "gemini is skipped" in out
+    history = []
+    out = commands.handle_slash("/resume", history, None, s)
+    assert out.startswith("resumed") and len(history) == 4 and "skipped" not in out
     assert s.id != "other"                                   # now saving into the resumed file
-
-
-def test_resume_without_tool_calls_does_not_skip_gemini():
-    s = make()
-    s.save([{"role": "user", "text": "hi"}, {"role": "assistant", "text": "hello", "tool_calls": [], "raw": {}}])
-    p = FakeFallback()
-    commands.handle_slash("/resume", [], p, s)
-    assert p.skipped == []
 
 
 def test_resume_asks_before_replacing_a_running_conversation():
