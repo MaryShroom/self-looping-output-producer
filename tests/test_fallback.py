@@ -160,6 +160,30 @@ def test_if_the_only_provider_cannot_continue_the_error_is_clear():
     assert "No usable providers left" in msg and "another provider's tool calls" in msg
 
 
+def test_402_needs_credits_skips_that_provider_for_the_session():
+    a, b = Fake("a", [FakeErr(402, "402 Add usage credits or subscribe")]), Fake("b")
+    fb, log, sleeps, now = make([a, b])
+    assert fb.generate("s", [], []).provider == "b"
+    assert a.calls == 1 and sleeps == []                           # no retries
+    assert any("[a] needs credits or a subscription" in line and "skipping it" in line
+               for line in log), log
+    now[0] = 10_000.0
+    for _ in range(3):
+        assert fb.generate("s", [], []).provider == "b"
+    assert a.calls == 1                                            # never tried again
+
+
+def test_402_alone_gives_a_clear_final_error():
+    a = Fake("a", [FakeErr(402, "402 Add usage credits")])
+    fb, *_ = make([a])
+    for _ in range(2):
+        try:
+            fb.generate("s", [], [])
+        except RuntimeError as e:
+            msg = str(e)
+    assert "No usable providers left" in msg and "needs credits or a subscription" in msg
+
+
 def test_all_bad_keys_raises_clear_error():
     a, b = Fake("a", [FakeErr(401)]), Fake("b", [FakeErr(403)])
     fb, *_ = make([a, b])

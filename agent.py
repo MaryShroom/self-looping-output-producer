@@ -36,13 +36,30 @@ def _empty(history: list[dict], say, provider: str) -> None:
         _stop(history, say, f"{provider} returned an empty reply")
 
 
+def _abandon(history: list[dict], start: int) -> None:
+    """The turn failed (every provider down, or Ctrl+C). Leave the history usable.
+    Nothing happened yet: forget the user's message. Tools already ran: close the turn with a
+    note, so the model knows what was done and the history does not end on a tool result."""
+    if len(history) <= start:
+        if history and history[-1].get("role") == "user":
+            history.pop()
+    else:
+        history.append({"role": "assistant", "text": "(I stopped: the request failed part-way.)",
+                        "tool_calls": [], "raw": {}})
+
+
 def run_turn(provider, history: list[dict], system: str,
              tool_specs=TOOL_SPECS, run=run_tool, say=print) -> None:
     """One user message -> model, run any requested tools, repeat until done."""
     streak = FailureStreak()
+    start = len(history)
     for _ in range(MAX_STEPS):
         started = time.monotonic()
-        reply = provider.generate(system, history, tool_specs)
+        try:
+            reply = provider.generate(system, history, tool_specs)
+        except (Exception, KeyboardInterrupt):
+            _abandon(history, start)
+            raise
         say(f"  ({reply.provider}, {time.monotonic() - started:.1f}s)")
         if not reply.text and not reply.tool_calls:
             _empty(history, say, reply.provider)

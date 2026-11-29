@@ -5,7 +5,9 @@
 - [x] Multi-provider failover: Gemini, Groq, Cerebras, OpenRouter, Ollama
   - [x] Retry and backoff on transient errors (503, 429, timeouts), request timeouts
   - [x] Fast failover when another provider exists; escalating cooldown for flaky ones
-  - [x] Skip a provider for the session on bad key / unknown model (401, 403, 404)
+  - [x] Skip a provider for the session on bad key / unknown model (401, 403, 404) or when it needs
+        credits (402)
+  - [x] Ollama on another machine or ollama.com (`OLLAMA_BASE_URL`, `OLLAMA_API_KEY`)
   - [x] Neutral history format, provider-specific `raw` kept for Gemini
   - [x] Notice when switching providers, with timing
 - [x] `write_file` / `edit_file` with diff preview and approval (y/N/a)
@@ -17,6 +19,8 @@
 - [x] Gemini that rejects another provider's tool calls (400 thought_signature) is skipped for the session
 - [x] `/auto files|shell on|off` switch (shell auto-approve only for sandboxed, safe-looking commands)
 - [x] `grep` and `glob` (pure Python, capped, skips noise folders)
+- [x] Offline `mock` provider (`PROVIDERS=mock`) for trying SLOP and testing trimming, approvals and failover without an API
+- [x] Empty model replies and failed turns (all providers down, Ctrl+C) leave no stray messages in the history
 - [x] Offline test suite (fake providers, fake bwrap, real-bwrap tests that skip when unavailable)
 
 ## Next

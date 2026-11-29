@@ -129,6 +129,61 @@ def test_an_empty_reply_is_never_stored_in_the_history():
     assert not any(m["role"] == "assistant" and not m["text"] and not m["tool_calls"] for m in history)
 
 
+class Failing(Scripted):
+    """Answers like Scripted, but raises `error` on call number `fail_on` (1-based)."""
+    def __init__(self, fail_on, error, *replies):
+        super().__init__(*replies)
+        self.fail_on, self.error = fail_on, error
+
+    def generate(self, system, history, tools):
+        if self.calls + 1 == self.fail_on:
+            self.calls += 1
+            raise self.error
+        return super().generate(system, history, tools)
+
+
+def test_a_total_failure_before_anything_happened_forgets_the_message():
+    history = [{"role": "user", "text": "go"}]
+    try:
+        agent.run_turn(Failing(1, RuntimeError("All providers failed")), history, "s", say=lambda *_: None)
+    except RuntimeError:
+        pass
+    else:
+        raise AssertionError("the error must still reach the caller")
+    assert history == []
+
+
+def test_a_failure_after_tools_ran_closes_the_turn_cleanly():
+    history = [{"role": "user", "text": "go"}]
+    provider = Failing(2, RuntimeError("down"), {"calls": [("read_file", {"path": "x"})]})
+    try:
+        agent.run_turn(provider, history, "s", say=lambda *_: None, run=lambda n, a: "contents")
+    except RuntimeError:
+        pass
+    assert_well_formed(history)
+    assert "stopped" in history[-1]["text"] and history[-1]["tool_calls"] == []
+
+
+def test_ctrl_c_while_waiting_for_the_model_leaves_a_usable_history():
+    history = [{"role": "user", "text": "go"}]
+    try:
+        agent.run_turn(Failing(1, KeyboardInterrupt()), history, "s", say=lambda *_: None)
+    except KeyboardInterrupt:
+        pass
+    assert history == []
+
+
+def test_after_a_failed_turn_the_next_one_starts_cleanly():
+    history = [{"role": "user", "text": "first"}]
+    agent.run_turn(Scripted({"text": "ok"}), history, "s", say=lambda *_: None)
+    history.append({"role": "user", "text": "second"})
+    try:
+        agent.run_turn(Failing(1, RuntimeError("x")), history, "s", say=lambda *_: None)
+    except RuntimeError:
+        pass
+    assert [m["text"] for m in history] == ["first", "ok"]
+
+
 if __name__ == "__main__":
     tests = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
     for t in tests:

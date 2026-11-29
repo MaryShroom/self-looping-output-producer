@@ -7,6 +7,7 @@ Error handling per provider:
                                    on repeat failures, up to 10 min)
   - rate limited (429):            fail over immediately
   - misconfigured (401/403/404):   disabled for the rest of the session, fail over
+  - 402 (needs credits):           skipped for the rest of the session
   - history it cannot continue:    Gemini rejecting another provider's tool calls (400
                                    "thought_signature"): skipped for the rest of the session
   - anything else (e.g. 400):      no retry, fail over (another model may cope)
@@ -17,7 +18,8 @@ import time
 
 from . import context
 from .base import (
-    Reply, _status, is_history_rejected, is_provider_fatal, is_rate_limited, is_transient,
+    Reply, _status, is_history_rejected, is_payment_required, is_provider_fatal, is_rate_limited,
+    is_transient,
 )
 
 
@@ -115,6 +117,12 @@ class FallbackProvider:
                     reply = provider.generate(system, view, tools)
                 except Exception as exc:
                     last_exc = exc
+                    if is_payment_required(exc):
+                        self._disabled[provider.name] = "needs credits or a subscription"
+                        self._notify(
+                            f"  [{provider.name}] needs credits or a subscription ({_short(exc)}), "
+                            "skipping it for this session")
+                        break
                     if is_provider_fatal(exc):
                         self._disabled[provider.name] = _short(exc)
                         self._notify(

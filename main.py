@@ -62,6 +62,8 @@ def main() -> None:
         history.append({"role": "user", "text": user})
         try:
             run_turn(provider, history, SYSTEM)
+        except KeyboardInterrupt:
+            print("\n(interrupted)")
         except Exception as e:
             print(f"error: {e}")
 

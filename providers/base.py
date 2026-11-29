@@ -75,6 +75,12 @@ def is_provider_fatal(exc: Exception) -> bool:
     return _status(exc) in PROVIDER_FATAL_CODES
 
 
+def is_payment_required(exc: Exception) -> bool:
+    """True for HTTP 402: the account needs credits or a subscription. Retrying cannot help,
+    so the provider is skipped for the rest of the session."""
+    return _status(exc) == 402
+
+
 def is_history_rejected(exc: Exception) -> bool:
     """True when Gemini refuses the conversation because tool calls made by another provider
     carry no thought signature. Every later request would fail the same way, so the
