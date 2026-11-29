@@ -5,6 +5,8 @@ Auto-approve is deliberately only a runtime switch. It is not read from .env, be
 .env from the project folder, and a project you just cloned must not be able to turn off your
 approval prompts.
 """
+import config
+import sessions
 import shell
 import tools
 from providers import context, models
@@ -23,7 +25,10 @@ HELP = (
     "  /providers test     one tiny live request per provider: can SLOP connect, and does the\n"
     "                      model make a tool call? (costs a few tokens each)\n"
     "  /context            how big the conversation is, and each provider's limit\n"
-    "  /clear              forget the conversation so far and start fresh\n"
+    "  /clear              forget the conversation so far and start fresh (a saved copy stays)\n"
+    "  /sessions           saved conversations for this project\n"
+    "  /resume [n]         continue a saved conversation (default: the newest)\n"
+    "  /config             the project's .slop.toml settings in effect\n"
     "  /help               this text\n"
     "  exit                quit"
 )
@@ -146,7 +151,41 @@ def providers_test(chain, only=None) -> str:
     return f"done: {reached} of {len(targets)} reached, {tool_ok} made the tool call."
 
 
-def handle_slash(line: str, history=None, provider=None):
+def sessions_list(session) -> str:
+    items = session.entries()
+    if not items:
+        return "no saved sessions for this project yet (conversations are saved after each turn)"
+    lines = [f"{n}. {i['saved']}  {i['messages']:>3} messages  {i['title'] or '(no title)'}"
+             + ("   <- current" if i["id"] == session.id else "")
+             for n, i in enumerate(items[:20], 1)]
+    return "\n".join(lines) + f"\n(/resume <number> to continue one; files are in {session.dir})"
+
+
+def resume(args, history, provider, session) -> str:
+    if len(args) > 1:
+        return "usage: /resume [number]"
+    loaded, ident = session.load(args[0] if args else None)
+    if loaded is None:
+        return ident
+    if history:
+        try:
+            answer = ask(f"Replace the current conversation ({len(history)} messages) with the saved "
+                         "one? Type 'yes': ").strip().lower()
+        except (EOFError, KeyboardInterrupt):
+            print()
+            answer = ""
+        if answer != "yes":
+            return "not resumed."
+    history[:] = loaded
+    session.id = ident
+    note = ""
+    if sessions.uses_tools(history) and hasattr(provider, "skip") and provider.skip(
+            "gemini", "cannot continue a resumed conversation that holds tool calls"):
+        note = "\n(gemini is skipped for this session: it cannot continue saved tool calls)"
+    return f"resumed {ident}: {len(history)} messages.{note}"
+
+
+def handle_slash(line: str, history=None, provider=None, session=None, settings=None):
     """Returns the text to print, or None when the line is not a command we know."""
     parts = line.strip().split()
     if not parts or not parts[0].startswith("/"):
@@ -167,7 +206,15 @@ def handle_slash(line: str, history=None, provider=None):
     if name == "/clear" and history is not None:
         count = len(history)
         history.clear()
+        if session is not None:
+            session.start_new()
         return f"cleared {count} messages. Starting fresh."
+    if name == "/sessions" and session is not None:
+        return sessions_list(session)
+    if name == "/resume" and history is not None and session is not None:
+        return resume(args, history, provider, session)
+    if name == "/config" and settings is not None:
+        return config.describe(settings)
     if name in ("/help", "/?"):
         return HELP
     return None

@@ -74,6 +74,13 @@ class FallbackProvider:
             "cooldown": max(0.0, self._down_until.get(p.name, 0) - now),
         } for p in self.providers]
 
+    def skip(self, name: str, reason: str) -> bool:
+        """Leave a provider out for the rest of the session. False if there is no such provider."""
+        if not any(p.name == name for p in self.providers):
+            return False
+        self._disabled[name] = reason
+        return True
+
     def _order(self) -> list:
         """Healthy providers first (in configured order), cooling-down ones last.
         Providers disabled for a bad key/model are left out entirely."""

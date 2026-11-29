@@ -2,7 +2,11 @@
 import os
 import re
 import time
+import sys
 import commands
+import config
+import sessions
+import shell
 from pathlib import Path
 
 from providers import build_provider
@@ -42,8 +46,16 @@ def main() -> None:
     load_env(Path(__file__).resolve().parent / ".env")
     load_env(Path.cwd() / ".env")
 
-    provider = build_provider()
+    settings = config.load(Path.cwd())
+    for note in settings.notes:
+        print(f"warning: {note}", file=sys.stderr)
+    config.apply(settings, shell)
+    names = None if os.environ.get("PROVIDERS") else (settings.providers or None)
+    provider = build_provider(names)
     history: list[dict] = []
+    session = sessions.Session(Path.cwd())
+    if "--resume" in sys.argv[1:]:
+        print(commands.resume([], history, provider, session))
     names = " -> ".join(p.name for p in provider.providers)
     print(f"Coding assistant ready (providers: {names}). Type a request, or 'exit' to quit.")
     while True:
@@ -57,7 +69,7 @@ def main() -> None:
         if not user:
             continue
         if user.startswith("/"):
-            print(commands.handle_slash(user, history, provider) or "unknown command. Try /help")
+            print(commands.handle_slash(user, history, provider, session, settings) or "unknown command. Try /help")
             continue
         history.append({"role": "user", "text": user})
         try:
@@ -66,6 +78,9 @@ def main() -> None:
             print("\n(interrupted)")
         except Exception as e:
             print(f"error: {e}")
+        if not session.save(history) and not session.warned:
+            session.warned = True
+            print(f"warning: could not save the session to {session.dir}")
 
 
 if __name__ == "__main__":

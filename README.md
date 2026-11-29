@@ -128,7 +128,7 @@ sees everything. When trimming starts you get one notice, e.g.
 
 ```
 /context   conversation size and each provider's limit, and whether it is being trimmed
-/clear     forget the conversation and start fresh
+/clear     forget the conversation and start fresh (the saved copy stays)
 ```
 
 Limits are in characters (about 4 per token) for the whole request, including the system prompt and
@@ -153,10 +153,44 @@ read <file>    grep <text>    ls    run <command>    empty    fail
 `empty` mimics a model that returns nothing, and `fail` makes it error out so you can watch failover to the
 next provider. Set `MOCK_CONTEXT_CHARS=12000` to see trimming with a few big reads.
 
+## Saved sessions
+
+The conversation is saved after every turn, so closing the terminal does not lose it.
+
+```
+/sessions      saved conversations for this project, newest first
+/resume [n]    continue one (default: the newest); asks first if you are mid-conversation
+python main.py --resume     start with the newest saved conversation
+```
+
+Files are in `~/.local/state/slop/sessions/<project>/` (or `$XDG_STATE_HOME`), one folder per project
+you launch from, readable only by you. They hold the conversation as plain text, including tool
+output the model saw; delete a file to forget it. Provider-private data is not saved, so Gemini
+cannot continue a resumed conversation that already has tool calls and is skipped for that session
+(the other providers carry on).
+
+## Project config
+
+An optional `.slop.toml` in the folder you launch from sets defaults for that project:
+
+```toml
+sandbox = "on"                      # off | auto | on
+read_only_paths = ["~/docs/api"]    # extra folders the sandbox may read (never write)
+providers = ["groq", "ollama"]      # try these first, in this order
+```
+
+`/config` shows what is in effect. A project file may only make SLOP safer without asking: `providers`
+and `sandbox = "auto"`/`"on"` apply silently. `sandbox = "off"` and `read_only_paths` show you what they
+want and need a typed `yes`; the answer is remembered only for that exact file content, so editing the
+file asks again (`~/.config/slop/trusted.json`). Auto-approve is never a project setting. Your own
+`SLOP_SANDBOX` and `PROVIDERS` variables win over the file. Requires Python 3.11+.
+
 ## Layout
 
 - `main.py` — startup, `.env` loading and the input loop
-- `commands.py` — slash commands you type (`/auto`, `/sandbox`, `/help`)
+- `commands.py` — slash commands you type (`/auto`, `/sandbox`, `/sessions`, `/resume`, `/help`, ...)
+- `config.py` — the per-project `.slop.toml` and its trust rule
+- `sessions.py` — saving and resuming conversations
 - `agent.py` — the agent loop (model -> tools -> model ...)
 - `tools.py` — tool implementations, schemas, argument checking, approval prompts
 - `search.py` — `grep` and `glob`

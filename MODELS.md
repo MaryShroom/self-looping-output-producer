@@ -37,12 +37,12 @@ read, list, search and edit tasks through the tools without needing its argument
 
 | Provider   | Model                       | Tool calling | Notes |
 |------------|-----------------------------|--------------|-------|
-| Gemini     | `models/gemini-3.8-flash`   | works        | The default. Often returns 503 under load, which SLOP handles by failing over. |
-| Gemini     | `models/gemini-3.6-flash`   | works        | |
-| Groq       | `gpt-oss-120b`              | works        | Free-tier rate limits (429) can cut a long reply short. |
-| OpenRouter | an NVIDIA free model        | works        | Exact model id not recorded; free models come and go. |
+| Gemini     | `models/gemini-4-hydrogen`  | works        | Often 503/504 under load (the latest `/providers test` timed out with 504), which SLOP handles by failing over. |
+| Gemini     | `models/gemini-3.8-flash`, `models/gemini-3.6-flash` | works | Older defaults. |
+| Groq       | `openai/gpt-oss-120b`       | works        | Probe ok. Free-tier rate limits (429) can cut a long reply short. |
+| OpenRouter | `nvidia/nemotron-3.5-super-vl:free` | works | Probe ok. Free models come and go. |
 | Ollama     | `qwen2.5:0.5b`              | weak         | Sometimes edits files correctly. Also nests arguments wrongly, invents file lists and sometimes returns nothing. Kept on purpose as a stress test of SLOP's guard rails. |
-| Anthropic  | `claude-*`                  | not tried    | Needs credits. Anthropic's documentation lists tool calling as supported on its OpenAI-compatible endpoint. |
+| Anthropic  | `claude-haiku-5-5`          | not tried    | `/providers test` reaches the server, which answers HTTP 400 "credit balance is too low": the key works, the account needs credits. Anthropic's documentation lists tool calling as supported on its OpenAI-compatible endpoint. |
 | Ollama (hosted) | --                     | not tried    | The account answered 402 (needs credits). |
 
 Free models and free tiers change often. Treat this table as a record of what happened, and run

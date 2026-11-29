@@ -24,6 +24,8 @@
 - [x] Anthropic provider (OpenAI-compatible endpoint); a billing error is treated as "needs credits"
 - [x] Offline `mock` provider (`PROVIDERS=mock`) for trying SLOP and testing trimming, approvals and failover without an API
 - [x] Empty model replies and failed turns (all providers down, Ctrl+C) leave no stray messages in the history
+- [x] Per-project `.slop.toml` (sandbox mode, read-only paths, provider order); loosening settings need a typed yes
+- [x] Sessions saved after each turn; `/sessions`, `/resume`, `--resume`
 - [x] Offline test suite (fake providers, fake bwrap, real-bwrap tests that skip when unavailable)
 
 ## Next
@@ -41,8 +43,9 @@
 - [ ] TUI / GUI (long commands and diffs do not fit a small terminal window)
 - [ ] Image support: a `view_image` tool for models with vision, and a clear message otherwise
 - [ ] `.gitignore`-aware search, and optional ripgrep acceleration when `rg` is installed
-- [ ] Per-project config file (allowed commands, default sandbox mode, extra read-only paths)
-- [ ] Persistent session history / resume
+- [ ] Project config: allowed-command lists (a command allowlist for approvals)
+- [ ] Resume Gemini conversations with tool calls (needs the thought-signature item above)
+- [ ] Prune old saved sessions (`/sessions delete`, or a keep-last-N setting)
 
 ## Known limits
 - bubblewrap is not a virtual machine; a kernel bug could still escape it (see SANDBOX.md)

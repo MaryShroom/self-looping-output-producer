@@ -110,11 +110,13 @@ _MODE_ALIASES = {
 # Set by the /sandbox command; None means "read the environment variable".
 sandbox_mode = None
 sandbox_network = None
+project_mode = None   # from .slop.toml (config.py); the environment variable beats it
+project_ro: list = []  # extra read-only folders accepted from .slop.toml
 _status_cache = None  # result of the last bwrap self-test
 
 
 def current_mode() -> str:
-    value = (sandbox_mode or os.environ.get("SLOP_SANDBOX") or "auto").strip().lower()
+    value = (sandbox_mode or os.environ.get("SLOP_SANDBOX") or project_mode or "auto").strip().lower()
     value = _MODE_ALIASES.get(value, value)
     # An unrecognised value (a typo) fails closed rather than silently running unsandboxed.
     return value if value in MODES else "on"
@@ -129,7 +131,7 @@ def network_allowed() -> bool:
 
 def _extra_ro_paths() -> list[str]:
     raw = os.environ.get("SLOP_SANDBOX_RO", "")
-    return [os.path.expanduser(p.strip()) for p in raw.split(":") if p.strip()]
+    return [os.path.expanduser(p.strip()) for p in raw.split(":") if p.strip()] + list(project_ro)
 
 
 # --- building the bwrap command line --------------------------------------------------------------

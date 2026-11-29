@@ -21,3 +21,5 @@ dist/
 .idea/
 .vscode/
 .DS_Store
+
+.slop.toml
