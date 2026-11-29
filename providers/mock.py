@@ -8,10 +8,13 @@ context trimming, /context, /clear, approvals, the sandbox and failover.
     read <path>      -> read_file          grep <text>    -> grep (plain text)
     ls               -> list_files         run <command>  -> bash (asks you first)
     empty            -> an empty reply (what some small local models do)
+    slow [seconds]   -> waits (default 8, at most 60) before answering: to see the "waiting" line
     fail             -> raises a 503 error (to see failover to the next provider)
     anything else    -> a plain text answer
 """
 from __future__ import annotations
+
+import time
 
 from . import context
 from .base import Reply, ToolCall
@@ -36,6 +39,13 @@ class MockProvider:
             return self._call("ping", {"note": "pong"})
         if word == "fail":
             raise MockUnavailable("503 UNAVAILABLE (mock: you asked it to fail)")
+        if word == "slow":
+            try:
+                wait = min(max(float(rest or 8), 0.0), 60.0)
+            except ValueError:
+                wait = 8.0
+            time.sleep(wait)
+            return Reply(text=f"(mock) that took {wait:g}s.", provider=self.name)
         if word == "empty":
             return Reply(text="", provider=self.name)
         if word == "read" and rest:
@@ -47,7 +57,7 @@ class MockProvider:
         if word == "run" and rest:
             return self._call("bash", {"command": rest})
         return Reply(text=f"(mock) I heard: {text!r}. Try: read <file>, grep <text>, ls, "
-                          "run <command>, empty, fail.", provider=self.name)
+                          "run <command>, slow, empty, fail.", provider=self.name)
 
     def _call(self, name: str, args: dict) -> Reply:
         return Reply(text="", tool_calls=[ToolCall(name, args)], provider=self.name)

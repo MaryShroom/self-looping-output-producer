@@ -26,9 +26,15 @@
 - [x] Empty model replies and failed turns (all providers down, Ctrl+C) leave no stray messages in the history
 - [x] Per-project `.slop.toml` (sandbox mode, read-only paths, provider order); loosening settings need a typed yes
 - [x] Sessions saved after each turn; `/sessions`, `/resume`, `--resume`
+- [x] "waiting for <provider> ... Ns" line while a reply is slow (tells slow from hung); Ctrl+C cancels
+- [x] Sessions sorted by last save; `/sessions delete <n>`
 - [x] Offline test suite (fake providers, fake bwrap, real-bwrap tests that skip when unavailable)
 
 ## Next
+- [ ] Dogfood: use SLOP on a real task in its own repo (add a test, refactor something) and log where
+      it fails; add the results to MODELS.md
+- [ ] The occasional "stuck after asking" report: needs a reproduction (note the last line shown, how
+      long it waited, and the provider)
 - [ ] Try the Anthropic provider with a funded key and record the result in MODELS.md
 - [ ] Grow MODELS.md with more tested models (run `/providers test` plus a few real tasks)
 
@@ -43,9 +49,12 @@
 - [ ] TUI / GUI (long commands and diffs do not fit a small terminal window)
 - [ ] Image support: a `view_image` tool for models with vision, and a clear message otherwise
 - [ ] `.gitignore`-aware search, and optional ripgrep acceleration when `rg` is installed
-- [ ] Project config: allowed-command lists (a command allowlist for approvals)
+- [ ] Command allowlist in `.slop.toml` (e.g. `allowed_commands = ["pytest"]`): run without asking, still
+      sandboxed, exact or prefix match only, never with `;`, `&&`, pipes or redirects, and subject to the
+      same typed-yes trust rule as other loosening settings
+- [ ] Stream replies as they arrive (needs a plan for a stream that fails halfway and then fails over)
 - [ ] Resume Gemini conversations with tool calls (needs the thought-signature item above)
-- [ ] Prune old saved sessions (`/sessions delete`, or a keep-last-N setting)
+- [ ] Automatically prune old saved sessions (keep-last-N setting)
 
 ## Known limits
 - bubblewrap is not a virtual machine; a kernel bug could still escape it (see SANDBOX.md)

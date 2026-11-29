@@ -51,9 +51,16 @@ def test_empty_history_is_not_saved():
     assert s.save([]) and s.entries() == []
 
 
+def _age(s, ident, seconds_ago):
+    f = s.dir / f"{ident}.json"
+    t = f.stat().st_mtime - seconds_ago
+    os.utime(f, (t, t))
+
+
 def test_list_is_newest_first_with_titles_and_skips_damaged_files():
     s = make()
     s.save(HIST)
+    _age(s, s.id, 100)
     s.id = "20990101-000000"
     s.save([{"role": "user", "text": "  newer   one "}])
     (s.dir / "broken.json").write_text("{not json")
@@ -62,6 +69,21 @@ def test_list_is_newest_first_with_titles_and_skips_damaged_files():
     items = s.entries()
     assert [i["title"] for i in items] == ["newer one", "read main.py please"]
     assert items[1]["messages"] == 4
+
+
+def test_a_continued_old_session_moves_to_the_top():
+    s = make()
+    s.id = "20260101-000000"
+    s.save(HIST)
+    _age(s, s.id, 500)
+    s.id = "20260102-000000"
+    s.save([{"role": "user", "text": "newer start"}])
+    _age(s, s.id, 100)
+    assert s.entries()[0]["id"] == "20260102-000000"
+    s.id = "20260101-000000"            # resume the older one and keep working
+    s.save(HIST + [{"role": "user", "text": "more"}])
+    assert s.entries()[0]["id"] == "20260101-000000"
+    assert s.load()[1] == "20260101-000000"             # --resume now picks it
 
 
 def test_load_by_number_by_id_and_bad_references():
@@ -89,6 +111,38 @@ def test_new_session_after_clear_keeps_the_old_file():
     history = list(HIST)
     commands.handle_slash("/clear", history, None, s)
     assert history == [] and s.id != old and (s.dir / f"{old}.json").exists()
+
+
+def test_delete_removes_one_but_never_the_current_session():
+    s = make()
+    s.save(HIST)
+    keep = s.id
+    _age(s, keep, 100)
+    s.id = "20990101-000000"
+    s.save([{"role": "user", "text": "current"}])
+    assert "conversation you are in" in s.delete("1")
+    assert s.delete("x").startswith("usage") and s.delete("9").startswith("usage")
+    assert s.delete("2").startswith("deleted") and not (s.dir / f"{keep}.json").exists()
+    assert (s.dir / f"{s.id}.json").exists()
+
+
+def test_delete_command_asks_first():
+    s = make()
+    s.save(HIST)
+    _age(s, s.id, 100)
+    s.id = "20990101-000000"
+    s.save([{"role": "user", "text": "current"}])
+    old, asked = commands.ask, []
+    try:
+        commands.ask = lambda q="": asked.append(q) or "no"
+        assert commands.handle_slash("/sessions delete 2", [], None, s) == "not deleted."
+        assert len(s.entries()) == 2 and len(asked) == 1
+        commands.ask = lambda q="": "yes"
+        assert commands.handle_slash("/sessions delete 2", [], None, s).startswith("deleted")
+        assert len(s.entries()) == 1
+        assert commands.handle_slash("/sessions delete", [], None, s).startswith("usage")
+    finally:
+        commands.ask = old
 
 
 class FakeFallback:

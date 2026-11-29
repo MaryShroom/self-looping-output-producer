@@ -153,12 +153,21 @@ read <file>    grep <text>    ls    run <command>    empty    fail
 `empty` mimics a model that returns nothing, and `fail` makes it error out so you can watch failover to the
 next provider. Set `MOCK_CONTEXT_CHARS=12000` to see trimming with a few big reads.
 
+## Slow replies
+
+If a provider takes more than a few seconds you see `waiting for gemini ... 23s  (Ctrl+C cancels)`,
+updated in place and named after whoever is being asked right now (it changes when SLOP fails over).
+That tells a slow provider from a hang; Ctrl+C stops the request and leaves the conversation intact.
+When output is piped to a file, a plain line is printed every 15 seconds instead. To see it, run
+`PROVIDERS=mock python main.py` and type `slow 10`.
+
 ## Saved sessions
 
 The conversation is saved after every turn, so closing the terminal does not lose it.
 
 ```
-/sessions      saved conversations for this project, newest first
+/sessions      saved conversations for this project, most recently saved first
+/sessions delete <n>   remove one (asks first; not the conversation you are in)
 /resume [n]    continue one (default: the newest); asks first if you are mid-conversation
 python main.py --resume     start with the newest saved conversation
 ```
@@ -195,7 +204,7 @@ file asks again (`~/.config/slop/trusted.json`). Auto-approve is never a project
 - `tools.py` — tool implementations, schemas, argument checking, approval prompts
 - `search.py` — `grep` and `glob`
 - `shell.py` — the `bash` tool and the bubblewrap sandbox
-- `providers/` — Gemini and OpenAI-compatible adapters, the failover wrapper, `context.py` (fits history to each provider's limit) and `mock.py` (offline test model)
+- `providers/` — Gemini and OpenAI-compatible adapters, the failover wrapper, `waiting.py` (the "waiting" line), `context.py` (fits history to each provider's limit) and `mock.py` (offline test model)
 
 ## Tests
 

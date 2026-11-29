@@ -111,6 +111,22 @@ def test_fail_moves_on_to_the_next_provider():
     assert any("[mock] unavailable" in n for n in notes), notes
 
 
+def test_slow_waits_then_answers_and_bad_numbers_are_safe():
+    import providers.mock as m
+    slept = []
+    old = m.time.sleep
+    m.time.sleep = slept.append
+    try:
+        p = m.MockProvider()
+        assert "took 2s" in p.generate("s", [{"role": "user", "text": "slow 2"}], []).text
+        p.generate("s", [{"role": "user", "text": "slow banana"}], [])
+        p.generate("s", [{"role": "user", "text": "slow 9999"}], [])
+        p.generate("s", [{"role": "user", "text": "slow -5"}], [])
+    finally:
+        m.time.sleep = old
+    assert slept == [2.0, 8.0, 60.0, 0.0]
+
+
 if __name__ == "__main__":
     tests = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
     for t in tests:

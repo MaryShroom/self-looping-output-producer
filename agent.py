@@ -1,6 +1,7 @@
 """The agent loop: model -> tools -> model ... until the model answers without a tool call."""
 import time
 
+from providers.waiting import Waiter
 from tools import TOOL_SPECS, FailureStreak, format_preview, run_tool, visible_text
 
 MAX_STEPS = 15      # safety cap on tool round-trips per user message
@@ -56,7 +57,8 @@ def run_turn(provider, history: list[dict], system: str,
     for _ in range(MAX_STEPS):
         started = time.monotonic()
         try:
-            reply = provider.generate(system, history, tool_specs)
+            with Waiter(lambda: getattr(provider, "current", None)):
+                reply = provider.generate(system, history, tool_specs)
         except (Exception, KeyboardInterrupt):
             _abandon(history, start)
             raise

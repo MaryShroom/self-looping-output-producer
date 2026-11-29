@@ -17,6 +17,7 @@ import json
 import time
 
 from . import context
+from .waiting import notice
 from .base import (
     Reply, _status, is_history_rejected, is_payment_required, is_provider_fatal, is_rate_limited,
     is_transient,
@@ -42,7 +43,7 @@ class FallbackProvider:
         base_delay: float = 1.0,  # backoff: 1s, 2s, 4s, ...
         cooldown: float = 60.0,   # skip a provider that just failed for this long...
         max_cooldown: float = 600.0,  # ...doubling on each repeat failure, up to this
-        notify=print,
+        notify=notice,
         sleep=time.sleep,
         clock=time.monotonic,
     ):
@@ -60,6 +61,7 @@ class FallbackProvider:
         self._down_until: dict[str, float] = {}
         self._disabled: dict[str, str] = {}  # name -> reason (bad key/model)
         self._last_used: str | None = None
+        self.current: str | None = None      # who is being asked right now (for the wait line)
         self._trim_announced: dict[str, bool] = {}   # per provider: already told the user
         self._warned_small: set[str] = set()
         self._seen_len: dict[str, int] = {}
@@ -128,6 +130,7 @@ class FallbackProvider:
             # Only retry (with backoff) when nothing else is left to try. With another
             # provider available, switching is faster than waiting on a struggling one.
             max_attempts = self.retries + 1 if i + 1 == len(order) else 1
+            self.current = provider.name
             view = self._fit(provider, system, history, tools)
             for attempt in range(max_attempts):
                 try:

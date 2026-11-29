@@ -26,7 +26,7 @@ HELP = (
     "                      model make a tool call? (costs a few tokens each)\n"
     "  /context            how big the conversation is, and each provider's limit\n"
     "  /clear              forget the conversation so far and start fresh (a saved copy stays)\n"
-    "  /sessions           saved conversations for this project\n"
+    "  /sessions           saved conversations for this project (/sessions delete <n> removes one)\n"
     "  /resume [n]         continue a saved conversation (default: the newest)\n"
     "  /config             the project's .slop.toml settings in effect\n"
     "  /help               this text\n"
@@ -161,6 +161,23 @@ def sessions_list(session) -> str:
     return "\n".join(lines) + f"\n(/resume <number> to continue one; files are in {session.dir})"
 
 
+def sessions_delete(args, session) -> str:
+    if len(args) != 1 or not args[0].isdigit():
+        return "usage: /sessions delete <number> (numbers are from /sessions)"
+    items = session.entries()
+    n = int(args[0])
+    if 1 <= n <= len(items) and items[n - 1]["id"] != session.id:
+        try:
+            answer = ask(f"Delete '{items[n - 1]['title'] or items[n - 1]['id']}' "
+                         f"({items[n - 1]['messages']} messages)? Type 'yes': ").strip().lower()
+        except (EOFError, KeyboardInterrupt):
+            print()
+            answer = ""
+        if answer != "yes":
+            return "not deleted."
+    return session.delete(args[0])
+
+
 def resume(args, history, provider, session) -> str:
     if len(args) > 1:
         return "usage: /resume [number]"
@@ -210,6 +227,8 @@ def handle_slash(line: str, history=None, provider=None, session=None, settings=
             session.start_new()
         return f"cleared {count} messages. Starting fresh."
     if name == "/sessions" and session is not None:
+        if args[:1] == ["delete"]:
+            return sessions_delete(args[1:], session)
         return sessions_list(session)
     if name == "/resume" and history is not None and session is not None:
         return resume(args, history, provider, session)

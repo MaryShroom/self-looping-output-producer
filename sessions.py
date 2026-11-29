@@ -105,10 +105,21 @@ class Session:
         except (OSError, TypeError, ValueError):
             return False
 
+    def _files(self) -> list[Path]:
+        if not self.dir.is_dir():
+            return []
+        keyed = []
+        for p in self.dir.glob("*.json"):
+            try:
+                keyed.append((p.stat().st_mtime, p.stem, p))
+            except OSError:
+                continue
+        return [p for _, _, p in sorted(keyed, reverse=True)]
+
     def entries(self) -> list[dict]:
-        """Newest first: [{id, saved, title, messages}]. Unreadable files are skipped."""
+        """Most recently saved first: [{id, saved, title, messages}]. Unreadable files are skipped."""
         found = []
-        for p in sorted(self.dir.glob("*.json"), reverse=True) if self.dir.is_dir() else []:
+        for p in self._files():
             try:
                 if p.stat().st_size > MAX_BYTES:
                     continue
@@ -121,6 +132,20 @@ class Session:
             except (OSError, ValueError, KeyError, AttributeError):
                 continue
         return found
+
+    def delete(self, ref: str) -> str:
+        """Delete one saved session by its number in entries(). Never the one in use."""
+        items = self.entries()
+        if not ref.isdigit() or not 1 <= int(ref) <= len(items):
+            return "usage: /sessions delete <number> (numbers are from /sessions)"
+        item = items[int(ref) - 1]
+        if item["id"] == self.id:
+            return "that is the conversation you are in; /clear first, then delete it"
+        try:
+            (self.dir / f"{item['id']}.json").unlink()
+        except OSError as e:
+            return f"could not delete it: {e}"
+        return f"deleted: {item['title'] or item['id']}"
 
     def load(self, ref: str | None = None) -> tuple[list[dict] | None, str]:
         """ref: None = newest, a number from list(), or an id. Returns (history, id-or-error)."""
