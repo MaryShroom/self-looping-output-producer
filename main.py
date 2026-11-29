@@ -5,18 +5,13 @@ import time
 import sys
 import commands
 import config
+import prompt
 import sessions
 import shell
 from pathlib import Path
 
 from providers import build_provider
 from agent import run_turn
-
-SYSTEM = (
-    "You are a coding assistant running in the user's terminal. "
-    "Use the available tools only when the request needs information from the user's project; "
-    "answer greetings and general questions directly. Be concise and accurate."
-)
 
 
 def env_value(raw: str) -> str:
@@ -73,7 +68,7 @@ def main() -> None:
             continue
         history.append({"role": "user", "text": user})
         try:
-            run_turn(provider, history, SYSTEM)
+            run_turn(provider, history, prompt.build())
         except KeyboardInterrupt:
             print("\n(interrupted)")
         except Exception as e:

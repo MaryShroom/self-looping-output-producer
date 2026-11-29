@@ -135,6 +135,15 @@ def _build_one(name: str):
     raise ConfigError(f"unknown provider (known: gemini, {', '.join(OPENAI_COMPAT)}, mock)")
 
 
+def _quota_cooldown() -> float:
+    """Seconds to skip a provider whose daily quota is used up (SLOP_QUOTA_COOLDOWN, default 3600)."""
+    try:
+        value = float(os.environ.get("SLOP_QUOTA_COOLDOWN", "").strip() or 3600)
+    except ValueError:
+        value = 3600.0
+    return min(max(value, 60.0), 86400.0)
+
+
 def build_provider(names: list[str] | None = None) -> FallbackProvider:
     """Build the provider chain, in priority order. Always wrapped for retry/backoff."""
     if names is None:
@@ -156,4 +165,4 @@ def build_provider(names: list[str] | None = None) -> FallbackProvider:
         providers.append(built)
     if not providers:
         raise SystemExit("No usable provider. Check PROVIDERS and your .env (see .env.example).")
-    return FallbackProvider(providers)
+    return FallbackProvider(providers, quota_cooldown=_quota_cooldown())

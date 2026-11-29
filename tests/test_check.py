@@ -135,8 +135,25 @@ def test_status_reports_disabled_and_cooldown():
     chain._disabled["a"] = "x"
     chain._down_until["b"] = now[0] + 10
     s = chain.status()
-    assert s[0] == {"name": "a", "model": "m1", "disabled": "x", "cooldown": 0.0}
+    assert s[0] == {"name": "a", "model": "m1", "disabled": "x", "cooldown": 0.0, "quota": False}
     assert s[1]["cooldown"] == 10 and s[1]["disabled"] is None
+
+
+def test_providers_command_shows_quota_state_and_retry_clears_it():
+    chain, now = chain_of(Fake("a", "m1"), Fake("b", "m2"))
+    chain._quota.add("a")
+    chain._down_until["a"] = now[0] + 2700
+    out = run("/providers", chain)
+    assert "daily quota used up; tried again in about 45 min (/providers retry a)" in out
+    assert "will try again on the next request: a" in run("/providers retry a", chain)
+    assert "ready" in run("/providers", chain).splitlines()[0]
+    assert run("/providers retry", chain) == "nothing was being skipped."
+    assert run("/providers retry a", chain) == "nothing was being skipped for a."
+    assert "no provider named 'zzz'" in run("/providers retry zzz", chain)
+    assert "retry [name]" in run("/providers nonsense", chain)
+    chain._disabled["b"] = "needs credits or a subscription"
+    assert "will try again on the next request: b" in run("/providers retry", chain)
+    assert "/providers retry" in run("/help", chain)
 
 
 if __name__ == "__main__":

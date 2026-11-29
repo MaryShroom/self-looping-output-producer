@@ -34,10 +34,11 @@
 - [x] `.gitignore`-aware `grep`/`glob` (nested files, `info/exclude`, `include_ignored=true` to override; matched against real git in tests)
 - [x] `deny` list in `.slop.toml` (files the model may never see: all file tools, search, and the sandbox)
 - [x] Empty grep/glob results name the ignored files that do match (so the model does not conclude "not found")
+- [x] A used-up *daily* quota skips that provider for an hour (`SLOP_QUOTA_COOLDOWN`), then retries by itself; `/providers retry [name]`
+- [x] The system prompt tells the model today's date, the project folder name and the OS
 - [x] Offline test suite (fake providers, fake bwrap, real-bwrap tests that skip when unavailable)
 
 ## Next
-- [ ] Confirm denied *folders* now fail with `Permission denied` live under the real sandbox (mode 000); denied files are confirmed
 - [ ] Dogfood: use SLOP on a real task in its own repo (add a test, refactor something) and log where
       it fails; add the results to MODELS.md
 - [ ] The occasional "stuck after asking" report: needs a reproduction (note the last line shown, how

@@ -108,6 +108,19 @@ def describe_error(exc: Exception):
     return False, "could not reach the server (network, address or timeout)"
 
 
+_DAILY_MARKERS = ("per day", "perday", "per-day", "per_day", "daily", "tokens per day", "requests per day")
+
+
+def is_quota_exhausted(exc: Exception) -> bool:
+    """True for a 429 that says the DAILY allowance is used up (Gemini's per-day quota id,
+    OpenRouter's "free-models-per-day", Groq's "tokens per day"). That will not clear in a minute,
+    unlike an ordinary per-minute rate limit. If the text does not say so, it is an ordinary 429."""
+    if _status(exc) != 429:
+        return False
+    text = str(exc).lower()
+    return any(marker in text for marker in _DAILY_MARKERS)
+
+
 def is_history_rejected(exc: Exception) -> bool:
     """True when Gemini refuses the conversation because tool calls made by another provider
     carry no thought signature. Every later request would fail the same way, so the

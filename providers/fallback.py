@@ -6,6 +6,8 @@ Error handling per provider:
                                    (a failed provider is skipped for 60s, doubling
                                    on repeat failures, up to 10 min)
   - rate limited (429):            fail over immediately
+  - daily quota used up (429 that says "per day"): skipped for an hour (SLOP_QUOTA_COOLDOWN), then
+                                   tried again by itself; /providers retry <name> tries it sooner
   - misconfigured (401/403/404):   disabled for the rest of the session, fail over
   - 402 (needs credits):           skipped for the rest of the session
   - history it cannot continue:    Gemini rejecting another provider's tool calls (400
@@ -19,8 +21,8 @@ import time
 from . import context
 from .waiting import notice
 from .base import (
-    Reply, _status, is_history_rejected, is_payment_required, is_provider_fatal, is_rate_limited,
-    is_transient,
+    Reply, _status, is_history_rejected, is_payment_required, is_provider_fatal, is_quota_exhausted,
+    is_rate_limited, is_transient,
 )
 
 
@@ -43,6 +45,7 @@ class FallbackProvider:
         base_delay: float = 1.0,  # backoff: 1s, 2s, 4s, ...
         cooldown: float = 60.0,   # skip a provider that just failed for this long...
         max_cooldown: float = 600.0,  # ...doubling on each repeat failure, up to this
+        quota_cooldown: float = 3600.0,  # skip a provider whose DAILY quota is used up for this long
         notify=notice,
         sleep=time.sleep,
         clock=time.monotonic,
@@ -54,6 +57,8 @@ class FallbackProvider:
         self.base_delay = base_delay
         self.cooldown = cooldown
         self.max_cooldown = max_cooldown
+        self.quota_cooldown = quota_cooldown
+        self._quota: set[str] = set()   # providers currently skipped because their daily quota is gone
         self._fails: dict[str, int] = {}  # consecutive failures per provider
         self._notify = notify
         self._sleep = sleep
@@ -74,7 +79,23 @@ class FallbackProvider:
             "model": getattr(p, "model", None),
             "disabled": self._disabled.get(p.name),
             "cooldown": max(0.0, self._down_until.get(p.name, 0) - now),
+            "quota": p.name in self._quota and self._down_until.get(p.name, 0) > now,
         } for p in self.providers]
+
+    def reset(self, name: str | None = None) -> list[str]:
+        """Forget every skip and cooldown (for one provider, or all). Returns the names that were
+        being held back. A changed .env still needs a restart: providers keep the key they started with."""
+        held = []
+        for p in self.providers:
+            if name not in (None, p.name):
+                continue
+            if p.name in self._disabled or self._down_until.get(p.name, 0) > self._clock():
+                held.append(p.name)
+            self._disabled.pop(p.name, None)
+            self._down_until.pop(p.name, None)
+            self._fails.pop(p.name, None)
+            self._quota.discard(p.name)
+        return held
 
     def skip(self, name: str, reason: str) -> bool:
         """Leave a provider out for the rest of the session. False if there is no such provider."""
@@ -131,6 +152,7 @@ class FallbackProvider:
             # provider available, switching is faster than waiting on a struggling one.
             max_attempts = self.retries + 1 if i + 1 == len(order) else 1
             self.current = provider.name
+            quota_hit = False
             view = self._fit(provider, system, history, tools)
             for attempt in range(max_attempts):
                 try:
@@ -157,6 +179,15 @@ class FallbackProvider:
                             f"  [{provider.name}] can't continue this conversation after another "
                             "provider's tool calls, skipping it for this session")
                         break
+                    if is_quota_exhausted(exc):
+                        quota_hit = True
+                        self._quota.add(provider.name)
+                        self._down_until[provider.name] = self._clock() + self.quota_cooldown
+                        self._notify(
+                            f"  [{provider.name}] daily quota used up ({_short(exc)}); skipping it for "
+                            f"about {max(1, round(self.quota_cooldown / 60))} minutes "
+                            f"(/providers retry {provider.name} tries it sooner)")
+                        break
                     if not is_transient(exc):
                         break  # e.g. 400: retrying is pointless, another provider may cope
                     # A rate limit will not clear in a few seconds: switch right away.
@@ -171,8 +202,12 @@ class FallbackProvider:
                 self._last_used = provider.name
                 self._down_until.pop(provider.name, None)
                 self._fails.pop(provider.name, None)
+                self._quota.discard(provider.name)
                 return reply
-            if provider.name not in self._disabled:
+            if quota_hit:
+                if i + 1 < len(order):
+                    self._notify(f"  trying {order[i + 1].name}")
+            elif provider.name not in self._disabled:
                 n = self._fails.get(provider.name, 0) + 1
                 self._fails[provider.name] = n
                 wait = min(self.cooldown * 2 ** (n - 1), self.max_cooldown)

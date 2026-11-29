@@ -50,6 +50,11 @@ and `SLOP_ONLY_RELIABLE=on` leaves them out of the chain. What has been tried is
 If a provider is overloaded or rate-limited, SLOP moves to the next one straight away and prints
 which one answered and how long it took. A provider that keeps failing is put on a cooldown; one
 with a bad key, an unknown model or an account that needs credits is skipped for the rest of the session.
+A provider whose *daily* quota is used up (a 429 that says "per day", as Gemini, OpenRouter's free models
+and Groq do) is skipped for an hour (`SLOP_QUOTA_COOLDOWN`, in seconds) and then tried again by itself.
+`/providers` shows what is being held back and why; `/providers retry [name]` stops skipping a provider
+right now, e.g. after your quota reset or you added credits. A bad key or model fails again, and after
+editing `.env` you still restart SLOP.
 
 ## Tools
 
@@ -159,6 +164,13 @@ read <file>    grep <text>    ls    run <command>    empty    fail
 `empty` mimics a model that returns nothing, and `fail` makes it error out so you can watch failover to the
 next provider. Set `MOCK_CONTEXT_CHARS=12000` to see trimming with a few big reads.
 
+## What the model is told about its surroundings
+
+Every request carries a short environment note: today's date with the weekday and your UTC offset, the
+*name* of the project folder, and the operating system (`prompt.py`). Without it models guess the date.
+It is rebuilt for every request, so a session left open past midnight stays right. Left out on purpose:
+the clock time, the full path (it contains your user name) and anything from `.env`.
+
 ## Slow replies
 
 If a provider takes more than a few seconds you see `waiting for gemini ... 23s  (Ctrl+C cancels)`,
@@ -232,6 +244,7 @@ file asks again (`~/.config/slop/trusted.json`). Auto-approve is never a project
 
 ## Layout
 
+- `prompt.py` — the system prompt and its environment note
 - `main.py` — startup, `.env` loading and the input loop
 - `commands.py` — slash commands you type (`/auto`, `/sandbox`, `/sessions`, `/resume`, `/help`, ...)
 - `config.py` — the per-project `.slop.toml` and its trust rule; `deny.py` — its deny list

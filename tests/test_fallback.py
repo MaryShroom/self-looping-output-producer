@@ -8,7 +8,7 @@ from types import SimpleNamespace
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from providers.base import Reply  # noqa: E402
+from providers.base import Reply, is_quota_exhausted  # noqa: E402
 from providers.fallback import FallbackProvider  # noqa: E402
 from providers.openai_compat import OpenAICompatProvider  # noqa: E402
 
@@ -229,6 +229,95 @@ def test_all_fail():
         assert "All providers failed" in str(e)
     else:
         raise AssertionError("expected RuntimeError")
+
+
+GEMINI_DAY = ("429 RESOURCE_EXHAUSTED. {'error': {'code': 429, 'message': 'You exceeded your current quota', "
+              "'details': [{'violations': [{'quotaId': 'GenerateRequestsPerDayPerProjectPerModel-FreeTier'}]}]}}")
+GEMINI_MINUTE = ("429 RESOURCE_EXHAUSTED. {'error': {'code': 429, 'message': 'You exceeded your current quota', "
+                 "'details': [{'violations': [{'quotaId': 'GenerateRequestsPerMinutePerProjectPerModel-FreeTier'}]}]}}")
+OPENROUTER_DAY = "Error code: 429 - Rate limit exceeded: free-models-per-day. Add 10 credits to unlock 1000"
+GROQ_DAY = "Rate limit reached for model on tokens per day (TPD): Limit 100000, Used 99990"
+GROQ_MINUTE = "Rate limit reached for model on tokens per minute (TPM): Limit 6000, Used 5900"
+
+
+def test_daily_quota_messages_are_told_apart_from_per_minute_limits():
+    assert is_quota_exhausted(FakeErr(429, GEMINI_DAY))
+    assert is_quota_exhausted(FakeErr(429, OPENROUTER_DAY))
+    assert is_quota_exhausted(FakeErr(429, GROQ_DAY))
+    assert not is_quota_exhausted(FakeErr(429, GEMINI_MINUTE))
+    assert not is_quota_exhausted(FakeErr(429, GROQ_MINUTE))
+    assert not is_quota_exhausted(FakeErr(429, "Too many requests"))
+    assert not is_quota_exhausted(FakeErr(503, "daily maintenance, per day"))     # only 429s count
+
+
+def test_a_used_up_daily_quota_skips_the_provider_for_an_hour_then_retries_it():
+    a, b = Fake("a", [FakeErr(429, GEMINI_DAY)]), Fake("b")
+    fb, log, sleeps, now = make([a, b])
+    assert fb.generate("s", [], []).provider == "b"
+    assert any("[a] daily quota used up" in line and "about 60 minutes" in line
+               and "/providers retry a" in line for line in log), log
+    assert any("trying b" in line for line in log)
+    assert fb.status()[0]["quota"] is True
+    now[0] = 3000.0                                    # 50 minutes later: still skipped (an ordinary
+    for _ in range(3):                                 # 429 would have been retried after 60 seconds)
+        assert fb.generate("s", [], []).provider == "b"
+    assert a.calls == 1
+    now[0] = 3601.0                                    # past the hour: tried again, recovers
+    assert fb.generate("s", [], []).provider == "a"
+    assert fb.status()[0]["quota"] is False and a.calls == 2
+
+
+def test_an_ordinary_429_keeps_the_short_cooldown():
+    a, b = Fake("a", [FakeErr(429, GEMINI_MINUTE)]), Fake("b")
+    fb, log, sleeps, now = make([a, b])
+    fb.generate("s", [], [])
+    assert fb.status()[0]["quota"] is False
+    now[0] = 61.0
+    assert fb.generate("s", [], []).provider == "a"
+
+
+def test_the_quota_cooldown_is_adjustable_and_bounded():
+    a, b = Fake("a", [FakeErr(429, OPENROUTER_DAY)]), Fake("b")
+    fb, log, *_ = make([a, b], quota_cooldown=1800)
+    fb.generate("s", [], [])
+    assert any("about 30 minutes" in line for line in log)
+    import os
+    import providers as P
+    old = os.environ.get("SLOP_QUOTA_COOLDOWN")
+    try:
+        for raw, expected in (("", 3600.0), ("junk", 3600.0), ("5", 60.0), ("900", 900.0), ("999999", 86400.0)):
+            os.environ["SLOP_QUOTA_COOLDOWN"] = raw
+            assert P._quota_cooldown() == expected, raw
+    finally:
+        if old is None:
+            os.environ.pop("SLOP_QUOTA_COOLDOWN", None)
+        else:
+            os.environ["SLOP_QUOTA_COOLDOWN"] = old
+
+
+def test_a_provider_with_used_up_quota_is_still_tried_when_nothing_else_is_left():
+    a = Fake("a", [FakeErr(429, GROQ_DAY), "ok"])
+    fb, log, sleeps, now = make([a])
+    try:
+        fb.generate("s", [], [])
+    except RuntimeError:
+        pass
+    assert fb.generate("s", [], []).provider == "a"       # the only provider: asked again, not locked out
+
+
+def test_reset_clears_every_kind_of_skip_for_one_provider_or_all():
+    a = Fake("a", [FakeErr(429, GEMINI_DAY)])
+    b = Fake("b", [FakeErr(402, "402 Add credits")])
+    c = Fake("c", [FakeErr(503)])
+    fb, log, sleeps, now = make([a, b, c, Fake("d")])
+    fb.generate("s", [], [])
+    assert fb.status()[0]["quota"] and fb._disabled.get("b") and fb._down_until.get("c")
+    assert fb.reset("zzz") == []
+    assert fb.reset("a") == ["a"] and not fb.status()[0]["quota"] and "b" in fb._disabled
+    assert sorted(fb.reset()) == ["b", "c"]
+    assert fb._disabled == {} and fb._fails == {}
+    assert fb.reset() == []                                # nothing left to clear
+    assert fb.generate("s", [], []).provider == "a"        # all back in play, in the configured order
 
 
 def test_openai_compat_roundtrip():

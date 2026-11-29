@@ -22,6 +22,7 @@ HELP = (
     "  /auto off           turn both off\n"
     "  /sandbox ...        shell sandbox settings (try /sandbox)\n"
     "  /providers          the provider chain: model, state, tool-calling warnings\n"
+    "  /providers retry [name]  stop skipping providers (cooldown, daily quota, needs credits) now\n"
     "  /providers test     one tiny live request per provider: can SLOP connect, and does the\n"
     "                      model make a tool call? (costs a few tokens each)\n"
     "  /context            how big the conversation is, and each provider's limit\n"
@@ -118,6 +119,9 @@ def providers_status(chain) -> str:
     for entry, p in zip(chain.status(), chain.providers):
         if entry["disabled"]:
             state = f"skipped this session ({entry['disabled']})"
+        elif entry["quota"]:
+            state = (f"daily quota used up; tried again in about {max(1, round(entry['cooldown'] / 60))} min "
+                     f"(/providers retry {entry['name']})")
         elif entry["cooldown"] > 0:
             state = f"cooling down for {entry['cooldown']:.0f}s after errors"
         else:
@@ -127,6 +131,17 @@ def providers_status(chain) -> str:
             lines.append("              ! very small model: tool calls are unreliable (see MODELS.md)")
     lines.append("(/providers test checks the connection and tool calling with one tiny request each)")
     return "\n".join(lines)
+
+
+def providers_retry(chain, only=None) -> str:
+    names = [p.name for p in chain.providers]
+    if only is not None and only not in names:
+        return f"no provider named {only!r} in the chain (it has: {', '.join(names)})"
+    held = chain.reset(only)
+    if not held:
+        return "nothing was being skipped" + (f" for {only}" if only else "") + "."
+    return (f"will try again on the next request: {', '.join(held)}. (A provider with a bad key or model "
+            "will fail again; after changing .env, restart SLOP.)")
 
 
 def providers_test(chain, only=None) -> str:
@@ -213,7 +228,9 @@ def handle_slash(line: str, history=None, provider=None, session=None, settings=
             return providers_status(provider)
         if args[0] == "test" and len(args) <= 2:
             return providers_test(provider, args[1] if len(args) == 2 else None)
-        return "usage: /providers   or   /providers test [name]"
+        if args[0] == "retry" and len(args) <= 2:
+            return providers_retry(provider, args[1] if len(args) == 2 else None)
+        return "usage: /providers   or   /providers test [name]   or   /providers retry [name]"
     if name == "/context" and history is not None:
         return context_status(history, provider)
     if name == "/clear" and history is not None:
