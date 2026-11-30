@@ -312,8 +312,8 @@ def test_clear_command_empties_the_history_in_place():
 def test_read_cap_follows_the_request_limit():
     assert context.read_cap(None, 20000) == 20000
     assert context.read_cap(200_000, 20000) == 20000
-    assert context.read_cap(40_000, 20000) == 11333
-    assert context.read_cap(16_000, 20000) == 3333
+    assert context.read_cap(40_000, 20000) == 17000
+    assert context.read_cap(16_000, 20000) == 5000
     assert context.read_cap(4_000, 20000) == 2000
 
 
@@ -328,8 +328,8 @@ def test_a_long_file_is_read_in_pieces_that_fit_with_an_exact_next_offset():
             out = tools.read_file("big.py")
         finally:
             tools.read_chars = tools.MAX_CHARS
-        assert len(out) <= 3333 + 120 and "more follow: call read_file again with offset=" in out
-        nxt = int(out.rsplit("offset=", 1)[1].rstrip("]"))
+        assert len(out) <= 5000 + 140 and "the file continues: call read_file again with offset=" in out
+        nxt = int(out.rsplit("offset=", 1)[1].split(" ")[0])
         assert f"line {nxt - 1:04d}" in out and f"line {nxt:04d}" not in out    # no gap, no overlap
 
 

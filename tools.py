@@ -260,7 +260,8 @@ def read_file(path: str, offset=1, limit=DEFAULT_READ_LINES) -> str:
         body += "\n"
     last = offset + len(out) - 1
     if next_line:
-        body += f"[lines {offset}-{last} shown, more follow: call read_file again with offset={next_line}]"
+        body += (f"[Only lines {offset}-{last} are shown and the file continues: "
+                 f"call read_file again with offset={next_line} before you answer]")
     elif offset > 1:
         body += f"[lines {offset}-{last}, end of file]"
     return body

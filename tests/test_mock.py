@@ -88,7 +88,7 @@ def test_with_a_small_limit_reads_come_in_pieces_that_fit_instead_of_being_trimm
     p = Project(limit=12_000, capped=True)
     p.say("read big.py")
     report = p.last_report()
-    assert "Output trimmed: no" in report and "more follow: call read_file again with offset=" in report
+    assert "Output trimmed: no" in report and "call read_file again with offset=" in report
 
 
 def test_old_turns_are_dropped_and_announced_once():

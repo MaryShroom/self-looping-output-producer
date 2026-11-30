@@ -23,7 +23,7 @@ MIN_BUDGET = 4000       # the conversation always gets at least this much room, 
 
 
 READ_MIN = 2000         # smallest chunk of a file one read returns
-READ_SHARE = 3          # one file read may use up to 1/3 of the room the conversation has
+READ_SHARE = 2          # one file read may use up to half the room the conversation has
 
 
 def read_cap(context_chars, maximum: int) -> int:

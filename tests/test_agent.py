@@ -223,7 +223,7 @@ def test_reads_are_sized_for_the_answering_provider_and_reset_afterwards():
 
     p = Sized({"calls": [("list_files", {"path": "."})]}, {"text": "done"})
     run(p, run=lambda n, a: seen.append(tools.read_chars) or "ok")
-    assert seen == [3333]
+    assert seen == [5000]
     assert tools.read_chars == tools.MAX_CHARS
 
 

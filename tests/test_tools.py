@@ -355,7 +355,7 @@ def test_read_file_pages_through_a_long_file():
     e.write("long.txt", numbered(1200))
     first = tools.run_tool("read_file", {"path": "long.txt"})
     assert first.startswith("line 1\n") and "line 500\n" in first and "line 501" not in first
-    assert first.endswith("[lines 1-500 shown, more follow: call read_file again with offset=501]")
+    assert first.endswith("[Only lines 1-500 are shown and the file continues: call read_file again with offset=501 before you answer]")
     second = tools.run_tool("read_file", {"path": "long.txt", "offset": 501})
     assert second.startswith("line 501\n") and "offset=1001" in second
     last = tools.run_tool("read_file", {"path": "long.txt", "offset": 1001})
@@ -366,10 +366,10 @@ def test_read_file_limit_and_clamping():
     e = Env()
     e.write("t.txt", numbered(50))
     out = tools.run_tool("read_file", {"path": "t.txt", "offset": 10, "limit": 3})
-    assert out == "line 10\nline 11\nline 12\n[lines 10-12 shown, more follow: call read_file again with offset=13]"
+    assert out == "line 10\nline 11\nline 12\n[Only lines 10-12 are shown and the file continues: call read_file again with offset=13 before you answer]"
     assert tools.run_tool("read_file", {"path": "t.txt", "limit": "2"}).count("\nline") == 1   # "2" as a string
     e.write("big.txt", numbered(5000))
-    assert "lines 1-2000 shown" in tools.run_tool("read_file", {"path": "big.txt", "limit": 99999})
+    assert "Only lines 1-2000 are shown" in tools.run_tool("read_file", {"path": "big.txt", "limit": 99999})
     assert "offset must be 1 or more" in tools.run_tool("read_file", {"path": "t.txt", "offset": 0})
     assert "past the end of the file (50 lines)" in tools.run_tool("read_file", {"path": "t.txt", "offset": 51})
     assert "must be of type integer" in tools.run_tool("read_file", {"path": "t.txt", "limit": "lots"})
@@ -380,7 +380,7 @@ def test_read_file_output_is_capped_in_characters():
     e.write("wide.txt", ("x" * 1500 + "\n") * 100)           # 150 KB in 100 lines
     out = tools.run_tool("read_file", {"path": "wide.txt", "limit": 2000})
     assert len(out) <= tools.MAX_CHARS + 200
-    assert "more follow: call read_file again with offset=" in out
+    assert "the file continues: call read_file again with offset=" in out
 
 
 def test_read_file_clips_one_enormous_line_without_loading_it():
