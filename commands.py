@@ -10,6 +10,7 @@ import sessions
 import shell
 import tools
 from providers import context, models, ollama
+from providers import usage as usage_mod
 from providers.base import retry_after
 from providers.check import probe
 
@@ -28,6 +29,7 @@ HELP = (
     "  /providers test     one tiny live request per provider: can SLOP connect, and does the\n"
     "                      model make a tool call? (costs a few tokens each)\n"
     "  /fits <file>        does this file fit each provider's limit (and Ollama's real window)?\n"
+    "  /usage              tokens used this session, and what is left at each provider (where it says)\n"
     "  /context            how big the conversation is, and each provider's limit\n"
     "  /clear              forget the conversation so far and start fresh (a saved copy stays)\n"
     "  /sessions           saved conversations for this project (/sessions delete <n> removes one)\n"
@@ -307,6 +309,14 @@ def handle_slash(line: str, history=None, provider=None, session=None, settings=
             return providers_why(provider, args[1] if len(args) == 2 else None)
         return ("usage: /providers   or   /providers test [name]   or   /providers retry [name]"
                 "   or   /providers why [name]")
+    if name == "/usage":
+        ledger = getattr(provider, "ledger", None)
+        if ledger is None:
+            return "no usage figures for this provider"
+        extra = {p.name: usage_mod.openrouter_status(getattr(p, "api_key", None), p.base_url)
+                 for p in getattr(provider, "providers", [])
+                 if p.name == "openrouter" and p.name in ledger.rows and "openrouter.ai" in str(getattr(p, "base_url", ""))}
+        return ledger.report(extra)
     if name == "/fits":
         return fits(parts[1:], history, provider)     # not lowercased: file names matter
     if name == "/context" and history is not None:

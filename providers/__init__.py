@@ -96,6 +96,20 @@ def _timeout(name: str) -> float:
     return DEFAULT_TIMEOUT.get(name, FALLBACK_TIMEOUT)
 
 
+def _retries() -> int:
+    """SLOP_RETRIES: extra attempts (1 s, 2 s, 4 s ... apart) on the last provider left after a 503/504."""
+    raw = _env("SLOP_RETRIES")
+    if not raw:
+        return 3
+    try:
+        value = int(raw)
+    except ValueError:
+        raise ConfigError(f"SLOP_RETRIES must be a whole number, not {raw!r}") from None
+    if not 0 <= value <= 8:
+        raise ConfigError("SLOP_RETRIES must be between 0 and 8")
+    return value
+
+
 def _api_key(name: str, key_var):
     """The key a provider is called with. Local Ollama ignores it, so it needs none; Ollama's
     hosted service (https://ollama.com/v1) needs a real one, taken from OLLAMA_API_KEY."""
@@ -191,7 +205,7 @@ def build_provider(names: list[str] | None = None) -> FallbackProvider:
         providers.append(built)
     if not providers:
         raise SystemExit("No usable provider. Check PROVIDERS and your .env (see .env.example).")
-    chain = FallbackProvider(providers, quota_cooldown=_quota_cooldown())
+    chain = FallbackProvider(providers, retries=_retries(), quota_cooldown=_quota_cooldown())
     chain.warm_up_first = _env("OLLAMA_WARMUP").lower() not in ("off", "0", "no", "false")
     return chain
 

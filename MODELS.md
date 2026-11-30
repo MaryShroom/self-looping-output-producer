@@ -39,11 +39,24 @@ read, list, search and edit tasks through the tools without needing its argument
 |------------|-----------------------------|--------------|-------|
 | Gemini     | `models/gemini-4-hydrogen`  | works        | Often 503/504 under load (the latest `/providers test` timed out with 504), which SLOP handles by failing over. |
 | Gemini     | `models/gemini-3.8-flash`, `models/gemini-3.6-flash` | works | Older defaults. |
-| Groq       | `openai/gpt-oss-120b`       | works        | Probe ok. Free-tier rate limits (429) can cut a long reply short. |
+| Groq       | `openai/gpt-oss-120b`       | works        | Probe ok. The free tier allows 8,000 tokens a minute (`/usage` shows it), and every step resends the conversation, so one 6k-token file read leaves almost nothing for the next request: set `GROQ_CONTEXT_CHARS=20000`. |
 | OpenRouter | `nvidia/nemotron-3.5-super-vl:free` | works | Probe ok. Free models come and go. |
 | Ollama     | `qwen2.5:0.5b`              | weak         | Sometimes edits files correctly. Also nests arguments wrongly, invents file lists and sometimes returns nothing. Kept on purpose as a stress test of SLOP's guard rails. |
 | Anthropic  | `claude-haiku-5-5`          | not tried    | `/providers test` reaches the server, which answers HTTP 400 "credit balance is too low": the key works, the account needs credits. Anthropic's documentation lists tool calling as supported on its OpenAI-compatible endpoint. |
 | Ollama     | `qwen3-coder:30b`           | works        | Local, CPU only, 31 GiB RAM, Ollama window 32768 tokens (`OLLAMA_CONTEXT_LENGTH`), `OLLAMA_CONTEXT_CHARS=40000`. One-step tasks (`git status`, `git log`, list, glob, read, grep) work with correct arguments and the normal approval prompts, and with the whole file in view (`explain what tools.py does`, 587 lines) its explanation was accurate. Speed: the first reply after Ollama starts takes about a minute (SLOP loads the model at startup); later short replies take 3 to 10 s, and a 23k-character file takes over two minutes to read on CPU. **Set the window first.** Ollama's default is 4096 tokens without a big GPU; it then silently cuts the start of a longer request, and every symptom looked like a bad model: code excerpts instead of explanations, invented files, answers to a question nobody asked. `ollama ps` shows the `CONTEXT` it really has. In a longer session (small edits, a new test file, a typo fix, git branch/ignore commands) it did the real work, and edits asked for approval each time. With 32k and the 30B model the machine ran out of memory once and Ollama was stopped; a request can also time out (300 s) while the system is swapping. Ambiguous requests ("rename gemini", no new name) made it wander until the step limit instead of asking. Still true: it guesses paths (give it the path) and sometimes writes a tool call as text (`<function=read_file>...`), which Ollama does not turn into a call; SLOP asks once and does not run the text. |
+
+## What one small task costs
+
+`explain what providers/fallback.py does` (a 322-line file), one provider at a time, tokens as `/usage` reported them:
+
+| Provider   | Requests | Input / output tokens | Fixed prompt share | Notes |
+|------------|----------|-----------------------|--------------------|-------|
+| Gemini     | 3        | 8,884 / 913           | 46%                | Accurate answer. Two 504s added about 80 s, and the first attempt of an earlier run failed after the retries; `SLOP_RETRIES` raises them. |
+| OpenRouter | 3        | 9,790 / 923           | 55%                | Accurate answer in about 11 s. 29 of 50 free-model requests left that day. |
+| Groq       | 4        | 8,513 / 1,532         | 48%                | Fastest, but 111 of 8,000 tokens left afterwards, and some invented details in the explanation (an "Anthropic" back-end, a `Retry-After` header). |
+
+The fixed share is the system prompt and tool list that go out with every request (1,000 to 1,800 tokens, depending
+on the provider's tokenizer). A short task is mostly overhead.
 
 Free models and free tiers change often. Treat this table as a record of what happened, and run
 `/providers test` yourself.

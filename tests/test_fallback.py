@@ -517,6 +517,36 @@ def test_a_refused_connection_to_ollama_says_what_to_check():
         assert "systemctl" not in str(e)
 
 
+def test_a_per_minute_limit_that_frees_up_within_a_minute_is_waited_out():
+    tpm = "Error code: 429 - Rate limit reached on tokens per min (TPM): Limit 8000. Please try again in 41.2s."
+    a = Fake("a", [FakeErr(429, tpm), "ok"])
+    fb, log, sleeps, now = make([a])
+    assert fb.generate("s", [], []).provider == "a"
+    assert sleeps == [42.7] and any("waiting 43s for a" in x for x in log), (sleeps, log)
+
+
+def test_the_number_of_retries_is_adjustable():
+    import os
+    import providers as P
+    old = os.environ.pop("SLOP_RETRIES", None)
+    try:
+        assert P._retries() == 3
+        os.environ["SLOP_RETRIES"] = "5"
+        assert P._retries() == 5
+        for bad in ("x", "9", "-1"):
+            os.environ["SLOP_RETRIES"] = bad
+            try:
+                P._retries()
+            except P.ConfigError:
+                pass
+            else:
+                raise AssertionError(bad)
+    finally:
+        os.environ.pop("SLOP_RETRIES", None)
+        if old is not None:
+            os.environ["SLOP_RETRIES"] = old
+
+
 if __name__ == "__main__":
     tests = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
     for t in tests:

@@ -37,6 +37,8 @@ class Reply:
     tool_calls: list[ToolCall] = field(default_factory=list)
     provider: str = ""
     raw: Any = None  # provider-specific message object, kept for that provider only
+    usage: Any = None   # (prompt tokens, completion tokens) as the provider reported them
+    limits: Any = None  # what is left of its rate limits, when it says (see providers/usage.py)
 
     def to_message(self) -> dict:
         """Neutral history entry for this reply."""

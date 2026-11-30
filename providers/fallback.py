@@ -24,12 +24,13 @@ import time
 
 from . import context
 from .waiting import notice
+from .usage import Ledger
 from .base import (
     Reply, _status, is_history_rejected, is_payment_required, is_provider_fatal, is_quota_exhausted,
     is_rate_limited, is_timeout, is_transient, retry_after,
 )
 
-WAIT_MAX = 30.0      # wait this long at most for a rate-limited provider instead of giving up
+WAIT_MAX = 60.0      # (a per-minute limit is back within a minute) wait this long at most for a rate-limited provider instead of giving up
 ERROR_CHARS = 2000   # how much of an error /providers why keeps
 
 
@@ -84,6 +85,7 @@ class FallbackProvider:
         self._sleep = sleep
         self._clock = clock
         self._down_until: dict[str, float] = {}
+        self._told: set[str] = set()       # cooling down because the server said when to come back
         self._disabled: dict[str, str] = {}  # name -> reason (bad key/model)
         self._last_used: str | None = None
         self.current: str | None = None      # who is being asked right now (for the wait line)
@@ -92,6 +94,7 @@ class FallbackProvider:
         self._seen_len: dict[str, int] = {}
         self._errors: dict[str, tuple[float, str]] = {}   # last error per provider: (when, text)
         self._window_checked: set[str] = set()
+        self.ledger = Ledger(clock)
 
     def _check_window(self, provider) -> None:
         """Once per session, after a local model has answered (so it is loaded): say if its context
@@ -151,6 +154,7 @@ class FallbackProvider:
                 held.append(p.name)
             self._disabled.pop(p.name, None)
             self._down_until.pop(p.name, None)
+            self._told.discard(p.name)
             self._fails.pop(p.name, None)
             self._quota.discard(p.name)
         return held
@@ -199,10 +203,11 @@ class FallbackProvider:
         return view
 
     def _soonest(self):
-        """(seconds, provider name) for the provider that frees up first, or None."""
+        """(seconds, provider name) for the rate-limited provider that frees up first, or None. Only a
+        cooldown the server asked for is worth waiting out; our own 60 s after an outage is not."""
         now = self._clock()
         waits = [(self._down_until[p.name] - now, p.name) for p in self.providers
-                 if p.name not in self._disabled and p.name in self._down_until]
+                 if p.name not in self._disabled and p.name in self._down_until and p.name in self._told]
         return min(waits) if waits else None
 
     def _pause(self, seconds: float, name: str, why: str):
@@ -271,6 +276,7 @@ class FallbackProvider:
                         hint = retry_after(exc)
                         pause = max(self.quota_cooldown, hint or 0)   # a longer hint wins; a short one may be per-minute
                         self._down_until[provider.name] = self._clock() + pause
+                        self._told.discard(provider.name)
                         self._notify(
                             f"  [{provider.name}] daily quota used up ({_short(exc)}); skipping it for "
                             f"about {max(1, round(pause / 60))} minutes "
@@ -289,10 +295,12 @@ class FallbackProvider:
                     self._notify(f"  [switched to {provider.name}]")
                 self._last_used = provider.name
                 self._down_until.pop(provider.name, None)
+                self._told.discard(provider.name)
                 self._fails.pop(provider.name, None)
                 self._quota.discard(provider.name)
                 self._errors.pop(provider.name, None)
                 self._check_window(provider)
+                self.ledger.record(provider.name, reply, len(system) + len(json.dumps(tools)))
                 return reply
             if quota_hit:
                 if i + 1 < len(order):
@@ -302,8 +310,10 @@ class FallbackProvider:
                 self._fails[provider.name] = n
                 wait = min(self.cooldown * 2 ** (n - 1), self.max_cooldown)
                 hint = retry_after(last_exc) if is_rate_limited(last_exc) else None
+                self._told.discard(provider.name)
                 if hint is not None:
                     wait = min(hint + 1.0, self.max_cooldown)   # the server said when to come back
+                    self._told.add(provider.name)
                 self._down_until[provider.name] = self._clock() + wait
                 if i + 1 < len(order):
                     self._notify(

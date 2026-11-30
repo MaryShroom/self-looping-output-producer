@@ -53,7 +53,7 @@ with a bad key, an unknown model or an account that needs credits is skipped for
 A provider whose *daily* quota is used up (a 429 that says "per day", as Gemini, OpenRouter's free models
 and Groq do) is skipped for an hour (`SLOP_QUOTA_COOLDOWN`, in seconds) and then tried again by itself.
 A per-minute rate limit that says when to come back ("try again in 7s", Gemini's `retryDelay`) puts the provider
-aside for exactly that long. If every provider is limited and the soonest is free within 30 seconds, SLOP prints
+aside for exactly that long. If every provider is limited and the soonest is free within a minute, SLOP prints
 a waiting line and tries once more instead of giving up the turn.
 With a local Ollama model, SLOP loads it in the background at startup (when ollama is the first provider; `OLLAMA_WARMUP=off`
 turns that off), the waiting line says "loading the model into memory" while it is not loaded yet, and `/providers`
@@ -64,6 +64,11 @@ requests. SLOP reads the real window from Ollama after the first reply and warns
 Raise it on the server (`OLLAMA_CONTEXT_LENGTH=32768`; `ollama ps` shows the `CONTEXT` it has).
 A bigger window needs more memory. If the machine starts swapping, lower it, or look at the server settings
 `OLLAMA_NUM_PARALLEL=1`, `OLLAMA_FLASH_ATTENTION=1` and `OLLAMA_KV_CACHE_TYPE=q8_0` (check your Ollama version's docs).
+Every reply line shows the tokens it used (`(gemini, 4.1s, 5,200 in / 310 out tokens)`), as the provider reported them,
+and warns when a limit is nearly used up. `/usage` adds up the session per provider, estimates how much of the input is the
+system prompt and tool list that go out with every request, and shows what is left where a provider says: Groq and
+Cerebras send it with each reply, OpenRouter's key endpoint gives free-model requests and spending. Gemini and Ollama
+report no remaining quota.
 `/providers` shows what is being held back and why; `/providers why [name]` prints each provider's full last
 error (is a 429 per-minute or per-day?); `/providers retry [name]` stops skipping a provider
 right now, e.g. after your quota reset or you added credits. A bad key or model fails again, and after

@@ -2,6 +2,7 @@
 import json
 
 from .base import Reply, ToolCall
+from .usage import parse_limits
 
 
 class OpenAICompatProvider:
@@ -10,6 +11,7 @@ class OpenAICompatProvider:
         self.name = name
         self.model = model
         self.base_url = base_url
+        self.api_key = api_key
         self.max_tokens = max_tokens  # cap on one reply's length (stops runaway loops)
         if client is None:
             from openai import OpenAI  # imported here so the module loads without the SDK
@@ -47,12 +49,19 @@ class OpenAICompatProvider:
 
     def generate(self, system: str, history: list[dict], tools: list[dict]) -> Reply:
         extra = {"max_tokens": self.max_tokens} if self.max_tokens else {}
-        resp = self.client.chat.completions.create(
+        completions = self.client.chat.completions
+        raw_api = getattr(completions, "with_raw_response", None)    # gives the headers (rate limits) too
+        send = raw_api.create if raw_api is not None else completions.create
+        resp = send(
             model=self.model,
             messages=self._to_messages(system, history),
             tools=[{"type": "function", "function": t} for t in tools],
             **extra,
         )
+        limits = None
+        if raw_api is not None:
+            limits = parse_limits(getattr(resp, "headers", None)) or None
+            resp = resp.parse()
         if not resp.choices:
             raise RuntimeError("The model returned no choices.")
         choice = resp.choices[0]
@@ -67,4 +76,8 @@ class OpenAICompatProvider:
         text = msg.content or ""
         if getattr(choice, "finish_reason", None) == "length":
             text += "\n[reply was cut off at the max_tokens limit]"
-        return Reply(text=text, tool_calls=calls, provider=self.name)
+        usage = getattr(resp, "usage", None)
+        counts = None
+        if usage is not None and isinstance(getattr(usage, "prompt_tokens", None), int):
+            counts = (usage.prompt_tokens, int(getattr(usage, "completion_tokens", 0) or 0))
+        return Reply(text=text, tool_calls=calls, provider=self.name, usage=counts, limits=limits)

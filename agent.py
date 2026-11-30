@@ -3,7 +3,7 @@ import re
 import time
 
 import tools
-from providers import context
+from providers import context, usage
 from providers.waiting import Waiter
 from tools import TOOL_SPECS, FailureStreak, format_preview, run_tool, visible_text
 
@@ -122,7 +122,7 @@ def _run_turn(provider, history, system, tool_specs, run, say) -> None:
         except (Exception, KeyboardInterrupt):
             _abandon(history, start)
             raise
-        say(f"  ({reply.provider}, {time.monotonic() - started:.1f}s)")
+        say(f"  ({reply.provider}, {time.monotonic() - started:.1f}s{usage.reply_suffix(reply)})")
         if not reply.text and not reply.tool_calls:
             _empty(history, say, reply.provider)
             return

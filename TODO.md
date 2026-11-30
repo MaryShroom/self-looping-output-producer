@@ -36,7 +36,7 @@
 - [x] Empty grep/glob results name the ignored files that do match (so the model does not conclude "not found")
 - [x] A used-up *daily* quota skips that provider for an hour (`SLOP_QUOTA_COOLDOWN`), then retries by itself; `/providers retry [name]`
 - [x] Rate-limit hints ("try again in 7s", `retryDelay`) set the cooldown; when every provider is limited and the
-      soonest is free within 30s, SLOP waits and retries once
+      soonest is free within a minute, SLOP waits and retries once
 - [x] `/providers why [name]`: the full last error per provider
 - [x] Unicode spaces (U+202F, no-break space) in model replies show as plain spaces; control and bidi characters stay escaped
 - [x] `<NAME>_TIMEOUT` / `SLOP_TIMEOUT` (ollama default 300s); a timed-out request is no longer retried
@@ -45,6 +45,7 @@
 - [x] A tool call written as text (local models) gets one correction per turn and is never run
 - [x] Ollama's real context window is read after the first reply (warning if too small); `/fits <file>` estimates what fits
 - [x] `cd <the project's own path>` no longer warns "outside the project"; the step-limit message says how to go on; a refused connection to Ollama says what to check
+- [x] Token counts on every reply line and `/usage` (totals, fixed-prompt share, what is left per provider)
 - [x] The system prompt tells the model today's date, the project folder name and the OS
 - [x] Offline test suite (fake providers, fake bwrap, real-bwrap tests that skip when unavailable)
 

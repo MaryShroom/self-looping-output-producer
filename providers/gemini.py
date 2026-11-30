@@ -127,4 +127,10 @@ class GeminiProvider:
         parts = content.parts or []
         text = "".join(p.text for p in parts if p.text and not p.thought)
         calls = [ToolCall(fc.name, dict(fc.args or {})) for fc in (resp.function_calls or [])]
-        return Reply(text=text, tool_calls=calls, provider=self.name, raw=content)
+        meta = getattr(resp, "usage_metadata", None)
+        counts = None
+        if meta is not None and isinstance(getattr(meta, "prompt_token_count", None), int):
+            # thinking tokens are billed as output
+            out = (getattr(meta, "candidates_token_count", 0) or 0) + (getattr(meta, "thoughts_token_count", 0) or 0)
+            counts = (meta.prompt_token_count, int(out))
+        return Reply(text=text, tool_calls=calls, provider=self.name, raw=content, usage=counts)
