@@ -21,8 +21,9 @@ from providers.ollama import OllamaState  # noqa: E402
 class Server:
     """Pretends to be Ollama: /api/ps lists `loaded`; /api/generate loads whatever it is asked for."""
 
-    def __init__(self, loaded=()):
+    def __init__(self, loaded=(), window=None):
         self.loaded = list(loaded)
+        self.window = window
         self.posts = []
         outer = self
 
@@ -39,7 +40,8 @@ class Server:
 
             def do_GET(self):
                 if self.path == "/api/ps":
-                    self._send({"models": [{"name": n, "model": n} for n in outer.loaded]})
+                    self._send({"models": [{"name": n, "model": n} for n in outer.loaded] if outer.window is None else
+                                       [{"name": n, "model": n, "context_length": outer.window} for n in outer.loaded]})
                 else:
                     self.send_response(404)
                     self.end_headers()
@@ -200,6 +202,91 @@ def test_providers_command_shows_the_load_state():
     lines = out.splitlines()
     assert lines[0].lstrip().startswith("ollama") and lines[1].strip() == "model loaded"
     assert lines[2].lstrip().startswith("groq")
+
+
+def test_the_window_is_read_and_a_too_small_one_is_explained():
+    srv = Server(["m:1"], window=4096)
+    try:
+        st = OllamaState(srv.url, "m:1")
+        assert st.window() == 4096
+        warning = st.window_warning(40_000, 4096)
+        assert "only 4,096 tokens" in warning and "OLLAMA_CONTEXT_LENGTH=24576" in warning
+        assert "silently cuts the start" in warning
+        assert st.window_warning(None, 4096) == ""
+        srv.window = 32768
+        assert OllamaState(srv.url, "m:1").window_warning(40_000, 4096) == ""      # 13.3k + 4k fits
+        assert OllamaState(srv.url, "m:1").describe() == "model loaded, window 32,768 tokens"
+        assert OllamaState(srv.url, "nope:1").window() is None                    # not loaded
+    finally:
+        srv.close()
+    old = Server(["m:1"])                                                          # an Ollama that gives no window
+    try:
+        assert OllamaState(old.url, "m:1").window() is None
+        assert OllamaState(old.url, "m:1").window_warning(40_000, 4096) == ""
+    finally:
+        old.close()
+
+
+def test_window_suggestions_and_arithmetic():
+    assert ollama.needed_window(30_000, 4096) == 14096
+    assert ollama.suggest_window(14096) == 16384 and ollama.suggest_window(13_300 + 4096) == 24576
+    assert ollama.suggest_window(10**9) == ollama.WINDOWS[-1]
+    assert ollama.safe_chars(32768, 4096) == 86016 and ollama.safe_chars(4096, 4096) == 0
+
+
+def test_the_chain_warns_once_after_the_local_model_has_answered():
+    srv = Server(["m:1"], window=4096)
+    try:
+        local = OllamaState(srv.url, "m:1")
+        a = Fake("ollama", local)
+        a.context_chars, a.max_tokens = 40_000, 4096
+        a.generate = lambda *x: __import__("providers.base", fromlist=["Reply"]).Reply(text="hi", provider="ollama")
+        log = []
+        chain = FallbackProvider([a], notify=log.append)
+        chain.generate("s", [], [])
+        chain.generate("s", [], [])
+        warned = [x for x in log if "window of only 4,096" in x]
+        assert len(warned) == 1 and warned[0].startswith("  [ollama: ")
+        b = Fake("ollama", OllamaState("http://127.0.0.1:1/v1", "m:1"))        # cannot be reached: no warning, no crash
+        b.context_chars = 40_000
+        b.generate = a.generate
+        log2 = []
+        FallbackProvider([b], notify=log2.append).generate("s", [], [])
+        assert log2 == []
+    finally:
+        srv.close()
+
+
+def test_fits_tells_what_reaches_the_model_and_whether_ollamas_window_holds_it():
+    import tempfile
+    import tools
+    srv = Server(["m:1"], window=4096)
+    with tempfile.TemporaryDirectory() as d:
+        old = tools.ROOT
+        tools.ROOT = Path(d).resolve()
+        try:
+            (tools.ROOT / "Big.py").write_text("x = 1\n" * 5000)          # 30,000 characters
+            (tools.ROOT / ".env").write_text("KEY=1\n")
+            a = Fake("ollama", OllamaState(srv.url, "m:1"))
+            a.context_chars, a.max_tokens = 16_000, 4096
+            g = Fake("gemini")
+            g.context_chars = None
+            chain = FallbackProvider([a, g])
+            out = commands.handle_slash("/fits Big.py", history=[], provider=chain)       # capital B kept
+            assert "30,000 characters, about 10,000 tokens" in out
+            assert "ollama      limit 16,000: at most 8,000 characters (26%)" in out
+            assert "gemini      no request limit" in out
+            assert "Ollama window 4,096 tokens" in out and "TOO SMALL" in out
+            srv.window = 32768
+            assert "enough" in commands.handle_slash("/fits Big.py", history=[], provider=chain)
+            assert commands.handle_slash("/fits", history=[], provider=chain) == "usage: /fits <file>"
+            assert "not a file" in commands.handle_slash("/fits nothing.py", history=[], provider=chain)
+            assert "secrets" in commands.handle_slash("/fits .env", history=[], provider=chain)
+            assert "error:" in commands.handle_slash("/fits ../outside", history=[], provider=chain)
+            assert "/fits" in commands.handle_slash("/help", history=[], provider=chain)
+        finally:
+            tools.ROOT = old
+            srv.close()
 
 
 if __name__ == "__main__":

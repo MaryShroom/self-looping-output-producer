@@ -9,7 +9,7 @@ import config
 import sessions
 import shell
 import tools
-from providers import context, models
+from providers import context, models, ollama
 from providers.base import retry_after
 from providers.check import probe
 
@@ -27,6 +27,7 @@ HELP = (
     "  /providers retry [name]  stop skipping providers (cooldown, daily quota, needs credits) now\n"
     "  /providers test     one tiny live request per provider: can SLOP connect, and does the\n"
     "                      model make a tool call? (costs a few tokens each)\n"
+    "  /fits <file>        does this file fit each provider's limit (and Ollama's real window)?\n"
     "  /context            how big the conversation is, and each provider's limit\n"
     "  /clear              forget the conversation so far and start fresh (a saved copy stays)\n"
     "  /sessions           saved conversations for this project (/sessions delete <n> removes one)\n"
@@ -113,6 +114,43 @@ def context_status(history, provider) -> str:
                      f"{used * 100 // limit}% of that{cut}")
     lines.append("(set <PROVIDER>_CONTEXT_CHARS or SLOP_CONTEXT_CHARS in .env to change a limit; "
                  "/clear starts over)")
+    return "\n".join(lines)
+
+
+def fits(args, history, chain) -> str:
+    """How much of a file each provider can be given, with the current conversation taken into account."""
+    if len(args) != 1:
+        return "usage: /fits <file>"
+    try:
+        target = tools._safe(args[0])
+        if not target.is_file():
+            return f"{args[0]}: not a file"
+        if tools._is_secret(target):
+            return f"{args[0]}: SLOP does not read secrets files"
+        if target.stat().st_size > 20_000_000:
+            return f"{args[0]}: too large to estimate"
+        chars = len(target.read_text(encoding="utf-8", errors="replace"))
+    except (ValueError, OSError) as exc:
+        return f"error: {exc}"
+    used = context.total(history or [])
+    lines = [f"{args[0]}: {chars:,} characters, about {int(chars / 3):,} tokens "
+             f"(the conversation so far: {used:,} characters)"]
+    for p in getattr(chain, "providers", []):
+        limit = getattr(p, "context_chars", None)
+        cap = context.read_cap(limit, tools.MAX_CHARS, used)
+        if not limit:
+            lines.append(f"  {p.name:<11} no request limit; read in pieces of up to {tools.MAX_CHARS:,} characters")
+        elif chars <= cap:
+            lines.append(f"  {p.name:<11} limit {limit:,}: fits, the model gets all of it")
+        else:
+            lines.append(f"  {p.name:<11} limit {limit:,}: at most {cap:,} characters ({cap * 100 // chars}%) "
+                         "reach the model; it has to read the rest in a second step")
+        local = getattr(p, "local", None)
+        window = local.window() if local is not None else None
+        if window:
+            need = ollama.needed_window(min(chars, cap) + 6000 + used, getattr(p, "max_tokens", None))
+            verdict = "enough" if need <= window else f"TOO SMALL: it would need about {ollama.suggest_window(need):,}"
+            lines.append(f"              Ollama window {window:,} tokens, this request needs about {need:,}: {verdict}")
     return "\n".join(lines)
 
 
@@ -269,6 +307,8 @@ def handle_slash(line: str, history=None, provider=None, session=None, settings=
             return providers_why(provider, args[1] if len(args) == 2 else None)
         return ("usage: /providers   or   /providers test [name]   or   /providers retry [name]"
                 "   or   /providers why [name]")
+    if name == "/fits":
+        return fits(parts[1:], history, provider)     # not lowercased: file names matter
     if name == "/context" and history is not None:
         return context_status(history, provider)
     if name == "/clear" and history is not None:

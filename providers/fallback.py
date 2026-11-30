@@ -91,6 +91,24 @@ class FallbackProvider:
         self._warned_small: set[str] = set()
         self._seen_len: dict[str, int] = {}
         self._errors: dict[str, tuple[float, str]] = {}   # last error per provider: (when, text)
+        self._window_checked: set[str] = set()
+
+    def _check_window(self, provider) -> None:
+        """Once per session, after a local model has answered (so it is loaded): say if its context
+        window is too small for what SLOP sends. Never lets a failed check break a reply."""
+        local = getattr(provider, "local", None)
+        if local is None or provider.name in self._window_checked:
+            return
+        try:
+            if local.window() is None:
+                return
+            self._window_checked.add(provider.name)
+            warning = local.window_warning(getattr(provider, "context_chars", None),
+                                           getattr(provider, "max_tokens", None))
+        except Exception:
+            return
+        if warning:
+            self._notify(f"  [{provider.name}: {warning}]")
 
     def waiting_label(self):
         """Who is being waited for, for the waiting line (with a note while a local model loads)."""
@@ -274,6 +292,7 @@ class FallbackProvider:
                 self._fails.pop(provider.name, None)
                 self._quota.discard(provider.name)
                 self._errors.pop(provider.name, None)
+                self._check_window(provider)
                 return reply
             if quota_hit:
                 if i + 1 < len(order):

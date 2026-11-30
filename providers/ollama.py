@@ -25,6 +25,24 @@ def _tag(model: str) -> str:
     return model if ":" in model else model + ":latest"
 
 
+CHARS_PER_TOKEN = 3.0     # code; prose is nearer 4
+WINDOWS = (4096, 8192, 16384, 24576, 32768, 49152, 65536, 98304, 131072)
+
+
+def needed_window(chars: int, max_tokens) -> int:
+    """Tokens a request of `chars` characters plus the longest reply (max_tokens) takes."""
+    return int(chars / CHARS_PER_TOKEN) + int(max_tokens or 4096)
+
+
+def suggest_window(tokens: int) -> int:
+    return next((w for w in WINDOWS if w >= tokens), WINDOWS[-1])
+
+
+def safe_chars(window: int, max_tokens) -> int:
+    """The most characters SLOP may send for Ollama's window to hold them and the reply."""
+    return max(0, int((window - int(max_tokens or 4096)) * CHARS_PER_TOKEN))
+
+
 def is_cloud(model: str) -> bool:
     """Ollama's hosted models (qwen3-coder:480b-cloud, glm-x:cloud): nothing to load locally."""
     tag = model.rsplit(":", 1)[-1].lower()
@@ -59,6 +77,32 @@ class OllamaState:
         names = {_tag(str(m.get("model") or m.get("name") or "")) for m in running}
         return _tag(self.model) in names
 
+    def window(self):
+        """The context window (tokens) Ollama gave the loaded model, or None (not loaded, or an Ollama
+        too old to say)."""
+        try:
+            running = self._request("/api/ps").get("models") or []
+        except Exception:
+            return None
+        for m in running:
+            if _tag(str(m.get("model") or m.get("name") or "")) == _tag(self.model):
+                value = m.get("context_length")
+                return value if isinstance(value, int) and value > 0 else None
+        return None
+
+    def window_warning(self, chars, max_tokens) -> str:
+        """Why a request of up to `chars` characters will not fit Ollama's window (and what to do), or ""."""
+        window = self.window()
+        if not window or not chars or needed_window(chars, max_tokens) <= window:
+            return ""
+        want = suggest_window(needed_window(chars, max_tokens))
+        fit = safe_chars(window, max_tokens)
+        return (f"Ollama gave {self.model} a window of only {window:,} tokens, but SLOP may send "
+                f"{chars:,} characters (about {int(chars / CHARS_PER_TOKEN):,} tokens) plus a reply of up to "
+                f"{int(max_tokens or 4096):,}. Ollama then silently cuts the start of the request, and the model "
+                f"answers without your question or the file. Set OLLAMA_CONTEXT_LENGTH={want} on the Ollama server "
+                f"(and restart it)" + (f", or lower OLLAMA_CONTEXT_CHARS to about {fit:,}." if fit >= 4000 else "."))
+
     def waiting_note(self) -> str:
         """For the waiting line: say so while the model is still being loaded."""
         now = self._clock()
@@ -91,5 +135,9 @@ class OllamaState:
         if self.warming:
             return "loading the model into memory"
         state = self.loaded()
+        if state:
+            window = self.window()
+            if window:
+                return f"model loaded, window {window:,} tokens"
         return {True: "model loaded", False: "model not loaded yet (the first reply will be slow)",
                 None: "Ollama did not answer"}[state]

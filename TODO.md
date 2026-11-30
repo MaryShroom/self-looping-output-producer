@@ -43,6 +43,7 @@
 - [x] Ollama: model loaded at startup (`OLLAMA_WARMUP`), "loading the model" in the waiting line, load state in `/providers`
 - [x] Long `read_file` results are continued by SLOP for providers with a request limit (joined up to 80% of the room left), with an exact next offset for the rest
 - [x] A tool call written as text (local models) gets one correction per turn and is never run
+- [x] Ollama's real context window is read after the first reply (warning if too small); `/fits <file>` estimates what fits
 - [x] The system prompt tells the model today's date, the project folder name and the OS
 - [x] Offline test suite (fake providers, fake bwrap, real-bwrap tests that skip when unavailable)
 

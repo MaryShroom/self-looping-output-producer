@@ -58,6 +58,10 @@ a waiting line and tries once more instead of giving up the turn.
 With a local Ollama model, SLOP loads it in the background at startup (when ollama is the first provider; `OLLAMA_WARMUP=off`
 turns that off), the waiting line says "loading the model into memory" while it is not loaded yet, and `/providers`
 shows whether it is loaded. Ollama unloads an idle model after 5 minutes: set `OLLAMA_KEEP_ALIVE=1h` on the Ollama server to keep it.
+`/fits <file>` tells you how much of a file each provider can be given, and whether Ollama's real window holds it.
+**Ollama's own window matters most:** without a big GPU it defaults to 4096 tokens and silently cuts the start of longer
+requests. SLOP reads the real window from Ollama after the first reply and warns if it is smaller than what SLOP may send.
+Raise it on the server (`OLLAMA_CONTEXT_LENGTH=32768`; `ollama ps` shows the `CONTEXT` it has).
 `/providers` shows what is being held back and why; `/providers why [name]` prints each provider's full last
 error (is a 429 per-minute or per-day?); `/providers retry [name]` stops skipping a provider
 right now, e.g. after your quota reset or you added credits. A bad key or model fails again, and after
