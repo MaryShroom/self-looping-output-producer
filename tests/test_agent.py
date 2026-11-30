@@ -184,6 +184,49 @@ def test_after_a_failed_turn_the_next_one_starts_cleanly():
     assert [m["text"] for m in history] == ["first", "ok"]
 
 
+TEXT_CALL = "Let me read more:<tool_call>\n<function=read_file>\n<parameter=path>\nx.py\n</parameter>\n</function>"
+
+
+def test_a_tool_call_written_as_text_gets_one_correction_and_is_never_run():
+    ran = []
+    p = Scripted({"text": TEXT_CALL}, {"calls": [("list_files", {"path": "."})]}, {"text": "done"})
+    history, out = run(p, run=lambda n, a: ran.append(n) or "ok")
+    assert ran == ["list_files"]                                   # only the real call ran
+    assert [m["role"] for m in history] == ["user", "assistant", "user", "assistant", "tool", "assistant"]
+    assert history[2]["text"] == agent.TEXT_CALL_NUDGE
+    assert any("wrote a tool call as text" in line for line in out)
+    assert not any("<function=" in line for line in out)           # the junk is not shown
+    assert_well_formed(history)
+
+
+def test_the_correction_is_sent_once_per_turn():
+    p = Scripted({"text": TEXT_CALL})                              # the model keeps doing it
+    history, out = run(p)
+    assert p.calls == 2 and [m["role"] for m in history] == ["user", "assistant", "user", "assistant"]
+    assert any("<function=" in line for line in out)               # the second time it is shown as it is
+
+
+def test_ordinary_text_about_tools_is_not_mistaken_for_a_text_call():
+    assert not agent.wrote_call_as_text(Reply(text="Use read_file with an offset."))
+    assert not agent.wrote_call_as_text(Reply(text=TEXT_CALL, tool_calls=[ToolCall("x", {})]))
+
+
+def test_reads_are_sized_for_the_answering_provider_and_reset_afterwards():
+    import tools
+    seen = []
+
+    class Sized(Scripted):
+        context_chars = 16000
+
+        def context_limit(self):
+            return self.context_chars
+
+    p = Sized({"calls": [("list_files", {"path": "."})]}, {"text": "done"})
+    run(p, run=lambda n, a: seen.append(tools.read_chars) or "ok")
+    assert seen == [3333]
+    assert tools.read_chars == tools.MAX_CHARS
+
+
 if __name__ == "__main__":
     tests = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
     for t in tests:

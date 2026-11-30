@@ -1,7 +1,8 @@
 """Try providers in order; retry transient errors, then fail over to the next.
 
 Error handling per provider:
-  - transient (503, timeout, ...): fail over at once if another provider is left;
+  - timeout:                       not retried (a repeat only starts the slow request over)
+  - transient (503, ...):          fail over at once if another provider is left;
                                    the last provider is retried with backoff
                                    (a failed provider is skipped for 60s, doubling
                                    on repeat failures, up to 10 min)
@@ -25,7 +26,7 @@ from . import context
 from .waiting import notice
 from .base import (
     Reply, _status, is_history_rejected, is_payment_required, is_provider_fatal, is_quota_exhausted,
-    is_rate_limited, is_transient, retry_after,
+    is_rate_limited, is_timeout, is_transient, retry_after,
 )
 
 WAIT_MAX = 30.0      # wait this long at most for a rate-limited provider instead of giving up
@@ -90,6 +91,18 @@ class FallbackProvider:
         self._warned_small: set[str] = set()
         self._seen_len: dict[str, int] = {}
         self._errors: dict[str, tuple[float, str]] = {}   # last error per provider: (when, text)
+
+    def waiting_label(self):
+        """Who is being waited for, for the waiting line (with a note while a local model loads)."""
+        name = self.current
+        provider = next((p for p in self.providers if p.name == name), None)
+        note = getattr(getattr(provider, "local", None), "waiting_note", None)
+        return f"{name}{note()}" if name and note else name
+
+    def context_limit(self):
+        """Request size limit of the provider that answered last (None: no limit or unknown)."""
+        provider = next((p for p in self.providers if p.name == (self._last_used or self.current)), None)
+        return getattr(provider, "context_chars", None)
 
     def last_error(self, name: str):
         """(seconds ago, full sanitized error text) for a provider's latest failure, or None."""
@@ -248,7 +261,7 @@ class FallbackProvider:
                     if not is_transient(exc):
                         break  # e.g. 400: retrying is pointless, another provider may cope
                     # A rate limit will not clear in a few seconds: switch right away.
-                    if is_rate_limited(exc) or attempt == max_attempts - 1:
+                    if is_rate_limited(exc) or is_timeout(exc) or attempt == max_attempts - 1:
                         break
                     delay = self.base_delay * 2**attempt
                     self._notify(f"  [{provider.name}] {_short(exc)} - retrying in {delay:g}s")

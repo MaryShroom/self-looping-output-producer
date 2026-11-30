@@ -9,6 +9,7 @@ class OpenAICompatProvider:
                  headers=None):
         self.name = name
         self.model = model
+        self.base_url = base_url
         self.max_tokens = max_tokens  # cap on one reply's length (stops runaway loops)
         if client is None:
             from openai import OpenAI  # imported here so the module loads without the SDK

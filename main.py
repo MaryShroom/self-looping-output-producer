@@ -10,7 +10,7 @@ import sessions
 import shell
 from pathlib import Path
 
-from providers import build_provider
+from providers import build_provider, warm_up
 from agent import run_turn
 
 
@@ -47,6 +47,7 @@ def main() -> None:
     config.apply(settings, shell)
     names = None if os.environ.get("PROVIDERS") else (settings.providers or None)
     provider = build_provider(names)
+    warm_up(provider)
     history: list[dict] = []
     session = sessions.Session(Path.cwd())
     if "--resume" in sys.argv[1:]:

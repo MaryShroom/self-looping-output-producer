@@ -309,6 +309,30 @@ def test_clear_command_empties_the_history_in_place():
     assert commands.handle_slash("/clear") is None            # needs a history to act on
 
 
+def test_read_cap_follows_the_request_limit():
+    assert context.read_cap(None, 20000) == 20000
+    assert context.read_cap(200_000, 20000) == 20000
+    assert context.read_cap(40_000, 20000) == 11333
+    assert context.read_cap(16_000, 20000) == 3333
+    assert context.read_cap(4_000, 20000) == 2000
+
+
+def test_a_long_file_is_read_in_pieces_that_fit_with_an_exact_next_offset():
+    import tempfile
+    import tools
+    with tempfile.TemporaryDirectory() as d:
+        tools.ROOT = Path(d).resolve()
+        (tools.ROOT / "big.py").write_text("".join(f"line {i:04d} " + "x" * 40 + "\n" for i in range(1, 400)))
+        tools.read_chars = context.read_cap(16_000, tools.MAX_CHARS)
+        try:
+            out = tools.read_file("big.py")
+        finally:
+            tools.read_chars = tools.MAX_CHARS
+        assert len(out) <= 3333 + 120 and "more follow: call read_file again with offset=" in out
+        nxt = int(out.rsplit("offset=", 1)[1].rstrip("]"))
+        assert f"line {nxt - 1:04d}" in out and f"line {nxt:04d}" not in out    # no gap, no overlap
+
+
 if __name__ == "__main__":
     tests = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
     for t in tests:

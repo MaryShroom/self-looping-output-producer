@@ -1,6 +1,8 @@
 """The agent loop: model -> tools -> model ... until the model answers without a tool call."""
 import time
 
+import tools
+from providers import context
 from providers.waiting import Waiter
 from tools import TOOL_SPECS, FailureStreak, format_preview, run_tool, visible_text
 
@@ -49,15 +51,32 @@ def _abandon(history: list[dict], start: int) -> None:
                         "tool_calls": [], "raw": {}})
 
 
+TEXT_CALL_MARKERS = ("<tool_call>", "<function=", "<|tool_call")   # how some local models spell a call as text
+TEXT_CALL_NUDGE = ("Your last message wrote a tool call as plain text, so nothing was run. "
+                   "Call the tool through the tool-calling interface instead of writing it out.")
+
+
+def wrote_call_as_text(reply) -> bool:
+    return not reply.tool_calls and any(m in (reply.text or "") for m in TEXT_CALL_MARKERS)
+
+
 def run_turn(provider, history: list[dict], system: str,
              tool_specs=TOOL_SPECS, run=run_tool, say=print) -> None:
     """One user message -> model, run any requested tools, repeat until done."""
+    try:
+        _run_turn(provider, history, system, tool_specs, run, say)
+    finally:
+        tools.read_chars = tools.MAX_CHARS
+
+
+def _run_turn(provider, history, system, tool_specs, run, say) -> None:
     streak = FailureStreak()
     start = len(history)
+    nudged = False
     for _ in range(MAX_STEPS):
         started = time.monotonic()
         try:
-            with Waiter(lambda: getattr(provider, "current", None)):
+            with Waiter(getattr(provider, "waiting_label", None) or (lambda: getattr(provider, "current", None))):
                 reply = provider.generate(system, history, tool_specs)
         except (Exception, KeyboardInterrupt):
             _abandon(history, start)
@@ -67,6 +86,11 @@ def run_turn(provider, history: list[dict], system: str,
             _empty(history, say, reply.provider)
             return
         history.append(reply.to_message())
+        if wrote_call_as_text(reply) and not nudged:
+            nudged = True       # once per turn: ask the model to use the real interface, never run the text
+            say("  [the model wrote a tool call as text instead of making it; asking it to try again]")
+            history.append({"role": "user", "text": TEXT_CALL_NUDGE})
+            continue
         if reply.text:
             # The model can repeat file contents, including terminal escape codes: show them
             # as text instead of letting them clear or redraw your screen.
@@ -74,6 +98,8 @@ def run_turn(provider, history: list[dict], system: str,
         if not reply.tool_calls:
             return
         too_many_errors = False
+        limit = getattr(provider, "context_limit", None)
+        tools.read_chars = context.read_cap(limit() if limit else None, tools.MAX_CHARS)  # fits the answering model
         for call in reply.tool_calls:  # every call gets a result, even when we stop after
             say(f"  -> {call.name}({_short_args(call.args)})")
             result = run(call.name, call.args)

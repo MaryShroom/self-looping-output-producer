@@ -129,6 +129,12 @@ def is_history_rejected(exc: Exception) -> bool:
     return _status(exc) == 400 and "thought_signature" in str(exc).lower()
 
 
+def is_timeout(exc: Exception) -> bool:
+    """True when the request ran out of time. Asking again right away only repeats a slow
+    request (and makes a local Ollama start over), so it is not retried with backoff."""
+    return isinstance(exc, TimeoutError) or "Timeout" in type(exc).__name__
+
+
 def is_transient(exc: Exception) -> bool:
     """True for errors worth retrying or failing over on (overload, rate limit, network)."""
     if _status(exc) in TRANSIENT_CODES:

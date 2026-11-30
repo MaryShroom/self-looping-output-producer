@@ -18,7 +18,8 @@ from providers.mock import MockProvider  # noqa: E402
 
 
 class Project:
-    def __init__(self, limit=None):
+    def __init__(self, limit=None, capped=False):
+        self.capped = capped     # False: reads are not shortened up front, so the trimming itself is tested
         self.tmp = tempfile.TemporaryDirectory()
         tools.ROOT = Path(self.tmp.name).resolve()
         (tools.ROOT / "big.py").write_text("".join(f"line {i} " + "x" * 40 + "\n" for i in range(600)))
@@ -30,7 +31,13 @@ class Project:
 
     def say(self, text):
         self.history.append({"role": "user", "text": text})
-        agent.run_turn(self.provider, self.history, "system prompt", say=self.out.append)
+        real = agent.context.read_cap
+        if not self.capped:
+            agent.context.read_cap = lambda limit, maximum: maximum
+        try:
+            agent.run_turn(self.provider, self.history, "system prompt", say=self.out.append)
+        finally:
+            agent.context.read_cap = real
         return "\n".join(self.out)
 
     def last_report(self):
@@ -75,6 +82,13 @@ def test_big_read_is_trimmed_when_the_limit_is_small():
     q = Project(limit=None)
     q.say("read big.py")
     assert "Output trimmed: no" in q.last_report()
+
+
+def test_with_a_small_limit_reads_come_in_pieces_that_fit_instead_of_being_trimmed():
+    p = Project(limit=12_000, capped=True)
+    p.say("read big.py")
+    report = p.last_report()
+    assert "Output trimmed: no" in report and "more follow: call read_file again with offset=" in report
 
 
 def test_old_turns_are_dropped_and_announced_once():

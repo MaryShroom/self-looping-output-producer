@@ -129,6 +129,9 @@ def providers_status(chain) -> str:
         else:
             state = "ready"
         lines.append(f"  {entry['name']:<11} {str(entry['model'] or '-'):<34} {state}")
+        local = getattr(p, "local", None)
+        if local is not None and not entry["disabled"]:
+            lines.append(f"              {local.describe()}")
         if models.weak_note(p):
             lines.append("              ! very small model: tool calls are unreliable (see MODELS.md)")
     lines.append("(/providers test checks the connection and tool calling with one tiny request each)")

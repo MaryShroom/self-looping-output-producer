@@ -55,6 +55,9 @@ and Groq do) is skipped for an hour (`SLOP_QUOTA_COOLDOWN`, in seconds) and then
 A per-minute rate limit that says when to come back ("try again in 7s", Gemini's `retryDelay`) puts the provider
 aside for exactly that long. If every provider is limited and the soonest is free within 30 seconds, SLOP prints
 a waiting line and tries once more instead of giving up the turn.
+With a local Ollama model, SLOP loads it in the background at startup (when ollama is the first provider; `OLLAMA_WARMUP=off`
+turns that off), the waiting line says "loading the model into memory" while it is not loaded yet, and `/providers`
+shows whether it is loaded. Ollama unloads an idle model after 5 minutes: set `OLLAMA_KEEP_ALIVE=1h` on the Ollama server to keep it.
 `/providers` shows what is being held back and why; `/providers why [name]` prints each provider's full last
 error (is a 429 per-minute or per-day?); `/providers retry [name]` stops skipping a provider
 right now, e.g. after your quota reset or you added credits. A bad key or model fails again, and after
@@ -151,6 +154,10 @@ tool descriptions. Defaults are conservative: Ollama 16,000, Groq 40,000, everyt
 descriptions take about 5,000 characters of that, so do not go below roughly 12,000 (SLOP warns once if you do).
 Change them with `<PROVIDER>_CONTEXT_CHARS` or `SLOP_CONTEXT_CHARS` (a number, or `off`). Ollama's own
 context window is set on the Ollama side and is often small; raise it there if you raise the limit here.
+A single `read_file` result is also kept to about a third of what is left after the system prompt, so a small limit
+gets a file in pieces that always end with `call read_file again with offset=N` rather than cut mid-line.
+If a model writes a tool call out as text (`<tool_call>`, `<function=...>`) instead of making it, SLOP does not run
+the text; it asks the model once per turn to use the real tool interface.
 
 It is a strong barrier, not a virtual machine. Setup (including the Ubuntu 24.04 AppArmor
 note) and its limits are in [SANDBOX.md](SANDBOX.md).
@@ -289,3 +296,5 @@ The three real-sandbox tests skip themselves when bubblewrap is not usable.
 | `SLOP_SHOW_OUTPUT`         | `off` hides the `\|` result previews                       |
 | `<PROVIDER>_CONTEXT_CHARS` | Request size limit in characters (`SLOP_CONTEXT_CHARS` for all) |
 | `<PROVIDER>_MAX_TOKENS`    | Cap on reply length (Ollama defaults to 4096)              |
+| `OLLAMA_WARMUP`            | `off` stops SLOP loading the local Ollama model at startup |
+| `<PROVIDER>_TIMEOUT`       | Seconds to wait for one reply (Ollama 300, others 30; `SLOP_TIMEOUT` for all) |

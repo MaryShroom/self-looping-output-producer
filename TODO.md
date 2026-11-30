@@ -39,6 +39,10 @@
       soonest is free within 30s, SLOP waits and retries once
 - [x] `/providers why [name]`: the full last error per provider
 - [x] Unicode spaces (U+202F, no-break space) in model replies show as plain spaces; control and bidi characters stay escaped
+- [x] `<NAME>_TIMEOUT` / `SLOP_TIMEOUT` (ollama default 300s); a timed-out request is no longer retried
+- [x] Ollama: model loaded at startup (`OLLAMA_WARMUP`), "loading the model" in the waiting line, load state in `/providers`
+- [x] `read_file` results are sized to the answering provider's context (a third of the room), always with an exact next offset
+- [x] A tool call written as text (local models) gets one correction per turn and is never run
 - [x] The system prompt tells the model today's date, the project folder name and the OS
 - [x] Offline test suite (fake providers, fake bwrap, real-bwrap tests that skip when unavailable)
 

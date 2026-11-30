@@ -15,6 +15,7 @@ import shell
 
 ROOT = Path.cwd().resolve()  # the agent only touches files under where you launch it
 MAX_CHARS = 20_000          # most text a single read_file call returns
+read_chars = MAX_CHARS      # ...lowered by the agent to fit the model that is answering (see providers.context.read_cap)
 DEFAULT_READ_LINES = 500    # lines per read_file call unless `limit` says otherwise
 MAX_READ_LINES = 2000
 MAX_LINE_CHARS = 2000       # longer lines are clipped (minified files, data blobs)
@@ -206,7 +207,7 @@ def _approve(summary: str) -> bool:
 # --- tools -----------------------------------------------------------------
 
 def read_file(path: str, offset=1, limit=DEFAULT_READ_LINES) -> str:
-    """Read part of a text file, never more than MAX_CHARS, without loading all of it."""
+    """Read part of a text file, never more than read_chars (at most MAX_CHARS), without loading all of it."""
     target = _safe(path)
     if _is_secret(target):
         raise ValueError("refusing to read a secrets file")
@@ -244,7 +245,7 @@ def read_file(path: str, offset=1, limit=DEFAULT_READ_LINES) -> str:
             if line_no < offset:
                 continue
             text = chunk[:MAX_LINE_CHARS] + "…[line clipped]\n" if clipped else chunk
-            if len(out) >= limit or (out and chars + len(text) > MAX_CHARS):
+            if len(out) >= limit or (out and chars + len(text) > min(read_chars, MAX_CHARS)):
                 next_line = line_no
                 break
             out.append(text)

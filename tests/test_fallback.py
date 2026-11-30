@@ -456,6 +456,46 @@ def test_why_keeps_the_full_sanitized_error_until_the_provider_works_again():
     assert fb.last_error("a") is None
 
 
+def test_a_timeout_is_not_retried_because_that_only_restarts_the_slow_request():
+    class APITimeoutError(Exception):
+        pass
+
+    a = Fake("a", [APITimeoutError("Request timed out.")] * 3)
+    fb, log, sleeps, now = make([a])
+    try:
+        fb.generate("s", [], [])
+    except RuntimeError as e:
+        assert "All providers failed" in str(e)
+    else:
+        raise AssertionError("expected RuntimeError")
+    assert a.calls == 1 and sleeps == []
+
+
+def test_timeouts_are_adjustable_and_local_models_get_longer():
+    import os
+    import providers as P
+    saved = {k: os.environ.pop(k, None) for k in ("OLLAMA_TIMEOUT", "SLOP_TIMEOUT", "GROQ_TIMEOUT")}
+    try:
+        assert P._timeout("ollama") == 300.0 and P._timeout("groq") == 30.0
+        os.environ["SLOP_TIMEOUT"] = "90"
+        assert P._timeout("groq") == 90.0 and P._timeout("ollama") == 90.0
+        os.environ["OLLAMA_TIMEOUT"] = "600"
+        assert P._timeout("ollama") == 600.0 and P._timeout("groq") == 90.0
+        for bad in ("abc", "0"):
+            os.environ["GROQ_TIMEOUT"] = bad
+            try:
+                P._timeout("groq")
+            except P.ConfigError:
+                pass
+            else:
+                raise AssertionError(bad)
+    finally:
+        for k, v in saved.items():
+            os.environ.pop(k, None)
+            if v is not None:
+                os.environ[k] = v
+
+
 if __name__ == "__main__":
     tests = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
     for t in tests:

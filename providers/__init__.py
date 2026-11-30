@@ -74,6 +74,28 @@ def _context_chars(name: str):
     return DEFAULT_CONTEXT_CHARS.get(name, FALLBACK_CONTEXT_CHARS)
 
 
+# Seconds to wait for one reply. A local model on a CPU has to load itself and read the whole
+# conversation before it answers, which takes minutes; hosted services answer or fail quickly.
+DEFAULT_TIMEOUT = {"ollama": 300.0}
+FALLBACK_TIMEOUT = 30.0
+
+
+def _timeout(name: str) -> float:
+    """<NAME>_TIMEOUT, else SLOP_TIMEOUT, else the default, in seconds."""
+    for var in (f"{name.upper()}_TIMEOUT", "SLOP_TIMEOUT"):
+        raw = _env(var)
+        if not raw:
+            continue
+        try:
+            value = float(raw)
+        except ValueError:
+            raise ConfigError(f"{var} must be a number of seconds, not {raw!r}") from None
+        if value < 1:
+            raise ConfigError(f"{var} must be at least 1 second")
+        return value
+    return DEFAULT_TIMEOUT.get(name, FALLBACK_TIMEOUT)
+
+
 def _api_key(name: str, key_var):
     """The key a provider is called with. Local Ollama ignores it, so it needs none; Ollama's
     hosted service (https://ollama.com/v1) needs a real one, taken from OLLAMA_API_KEY."""
@@ -101,7 +123,7 @@ def _build_one(name: str):
             from .gemini import GeminiProvider
         except ImportError as e:
             raise ConfigError(f"missing package ({e}); run pip install -r requirements.txt")
-        provider = GeminiProvider(model=_env("GEMINI_MODEL") or None, api_key=key)
+        provider = GeminiProvider(model=_env("GEMINI_MODEL") or None, api_key=key, timeout=_timeout(name))
         provider.context_chars = _context_chars(name)
         return provider
 
@@ -125,9 +147,13 @@ def _build_one(name: str):
 
             provider = OpenAICompatProvider(
                 name, _env(f"{name.upper()}_BASE_URL") or default_url, key, model,
-                max_tokens=_max_tokens(name), headers=_extra_headers(name),
+                max_tokens=_max_tokens(name), headers=_extra_headers(name), timeout=_timeout(name),
             )
             provider.context_chars = _context_chars(name)
+            if name == "ollama":
+                from .ollama import OllamaState
+
+                provider.local = OllamaState(provider.base_url, model, key)
             return provider
         except ImportError as e:
             raise ConfigError(f"missing package ({e}); run pip install -r requirements.txt")
@@ -165,4 +191,15 @@ def build_provider(names: list[str] | None = None) -> FallbackProvider:
         providers.append(built)
     if not providers:
         raise SystemExit("No usable provider. Check PROVIDERS and your .env (see .env.example).")
-    return FallbackProvider(providers, quota_cooldown=_quota_cooldown())
+    chain = FallbackProvider(providers, quota_cooldown=_quota_cooldown())
+    chain.warm_up_first = _env("OLLAMA_WARMUP").lower() not in ("off", "0", "no", "false")
+    return chain
+
+
+def warm_up(chain) -> None:
+    """Start loading the first provider's model if it is a local Ollama one (OLLAMA_WARMUP=off disables).
+    Later providers are left alone: they may never be needed, and a loaded model holds memory."""
+    first = chain.providers[0]
+    local = getattr(first, "local", None)
+    if local is not None and getattr(chain, "warm_up_first", True):
+        local.start_warm_up()

@@ -22,6 +22,20 @@ DROP_NOTE = "[Earlier messages were dropped to fit the context window.]\n"
 MIN_BUDGET = 4000       # the conversation always gets at least this much room, whatever the arithmetic says
 
 
+READ_MIN = 2000         # smallest chunk of a file one read returns
+READ_SHARE = 3          # one file read may use up to 1/3 of the room the conversation has
+
+
+def read_cap(context_chars, maximum: int) -> int:
+    """Most characters one read_file call should return for a provider with this request limit
+    (None = no limit). A file piece that fits with room to spare reaches the model whole, with a
+    clean "continue with offset=N" note, instead of being cut mid-line by fit() later."""
+    if not context_chars:
+        return maximum
+    room = max(context_chars - 6000, MIN_BUDGET)        # ~6k goes to the system prompt and tool list
+    return max(READ_MIN, min(maximum, room // READ_SHARE))
+
+
 def size(msg: dict) -> int:
     n = 40 + len(msg.get("text") or "") + len(msg.get("result") or "")
     for call in msg.get("tool_calls") or []:
