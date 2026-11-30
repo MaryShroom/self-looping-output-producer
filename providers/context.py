@@ -23,17 +23,19 @@ MIN_BUDGET = 4000       # the conversation always gets at least this much room, 
 
 
 READ_MIN = 2000         # smallest chunk of a file one read returns
-READ_SHARE = 2          # one file read may use up to half the room the conversation has
+READ_SHARE = 0.8        # a file read may fill this much of the room the conversation has left
+JOIN_MAX = 40_000       # but never joins more than this, however large the window
 
 
-def read_cap(context_chars, maximum: int) -> int:
-    """Most characters one read_file call should return for a provider with this request limit
-    (None = no limit). A file piece that fits with room to spare reaches the model whole, with a
-    clean "continue with offset=N" note, instead of being cut mid-line by fit() later."""
+def read_cap(context_chars, maximum: int, used: int = 0) -> int:
+    """Most characters of one file that should reach a provider with this request limit
+    (None = no limit), given how much of the conversation is already stored (`used`).
+    The agent reads the file in pieces of at most `maximum` and joins them up to this total, so a
+    model is shown as much of the file as fits, not half of it with a "more follows" note."""
     if not context_chars:
         return maximum
-    room = max(context_chars - 6000, MIN_BUDGET)        # ~6k goes to the system prompt and tool list
-    return max(READ_MIN, min(maximum, room // READ_SHARE))
+    room = max(context_chars - 6000 - used, 0)          # ~6k goes to the system prompt and tool list
+    return max(READ_MIN, min(JOIN_MAX, int(room * READ_SHARE)))
 
 
 def size(msg: dict) -> int:

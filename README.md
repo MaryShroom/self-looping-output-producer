@@ -154,8 +154,9 @@ tool descriptions. Defaults are conservative: Ollama 16,000, Groq 40,000, everyt
 descriptions take about 5,000 characters of that, so do not go below roughly 12,000 (SLOP warns once if you do).
 Change them with `<PROVIDER>_CONTEXT_CHARS` or `SLOP_CONTEXT_CHARS` (a number, or `off`). Ollama's own
 context window is set on the Ollama side and is often small; raise it there if you raise the limit here.
-A single `read_file` result is also kept to about half of what is left after the system prompt, so a small limit
-gets a file in pieces that always end with `call read_file again with offset=N before you answer` rather than cut mid-line.
+`read_file` returns at most 20,000 characters per call. For a provider with a request limit, SLOP reads the next pieces
+itself and joins them, up to about 80% of the room the conversation has left (never more than 40,000), so a small
+model is not handed half a file. What does not fit ends with `call read_file again with offset=N before you answer`.
 If a model writes a tool call out as text (`<tool_call>`, `<function=...>`) instead of making it, SLOP does not run
 the text; it asks the model once per turn to use the real tool interface.
 

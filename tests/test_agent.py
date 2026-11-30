@@ -223,8 +223,96 @@ def test_reads_are_sized_for_the_answering_provider_and_reset_afterwards():
 
     p = Sized({"calls": [("list_files", {"path": "."})]}, {"text": "done"})
     run(p, run=lambda n, a: seen.append(tools.read_chars) or "ok")
-    assert seen == [5000]
+    assert len(seen) == 1 and 7000 < seen[0] < 8000          # 80% of what is left of a 16000 limit
     assert tools.read_chars == tools.MAX_CHARS
+
+
+BIG = "".join(f"line {i:04d} " + "x" * 40 + "\n" for i in range(1, 601))      # 600 lines, ~29k characters
+
+
+def _with_file(text=BIG):
+    import tempfile
+    import tools
+    d = tempfile.TemporaryDirectory()
+    old = tools.ROOT
+    tools.ROOT = Path(d.name).resolve()
+    (tools.ROOT / "big.py").write_text(text)
+    real_cleanup = d.cleanup
+
+    def cleanup():
+        tools.ROOT = old
+        real_cleanup()
+    d.cleanup = cleanup
+    return d
+
+
+def test_a_long_read_is_continued_for_a_model_with_room_to_spare():
+    import tools
+    d = _with_file()
+    try:
+        tools.read_chars = 20000
+        first = tools.run_tool("read_file", {"path": "big.py"})
+        assert "the file continues" in first
+        out, say = None, []
+        out = agent.finish_read({"path": "big.py"}, first, tools.run_tool, 40000, say.append)
+        assert out.endswith("[lines 1-600, end of file]")           # one note, for the whole result
+        lines = [x for x in out.splitlines() if x.startswith("line ")]
+        assert len(lines) == 600 and lines == sorted(set(lines))      # nothing missing, nothing repeated
+        assert any("read on automatically" in x for x in say)
+    finally:
+        tools.read_chars = tools.MAX_CHARS
+        d.cleanup()
+
+
+def test_the_continuation_stops_when_the_room_is_used_and_says_where_to_go_on():
+    import tools
+    d = _with_file()
+    try:
+        tools.read_chars = 20000
+        first = tools.run_tool("read_file", {"path": "big.py"})
+        out = agent.finish_read({"path": "big.py"}, first, tools.run_tool, 26000, lambda *_: None)
+        assert len(out) <= 26000 + 200
+        n = int(out.rsplit("offset=", 1)[1].split(" ")[0])
+        assert f"line {n - 1:04d}" in out and f"line {n:04d}" not in out
+        assert out.rstrip().endswith("before you answer]") and "Only lines 1-" in out
+    finally:
+        tools.read_chars = tools.MAX_CHARS
+        d.cleanup()
+
+
+def test_the_continuation_leaves_short_reads_ranges_and_errors_alone():
+    import tools
+    d = _with_file()
+    try:
+        tools.read_chars = 20000
+        first = tools.run_tool("read_file", {"path": "big.py"})
+        said = []
+        assert agent.finish_read({"path": "big.py", "limit": 100}, first, tools.run_tool, 40000, said.append) == first
+        assert agent.finish_read({"path": "x"}, "plain text", tools.run_tool, 40000, said.append) == "plain text"
+        assert agent.finish_read({"path": "x"}, first, lambda n, a: "error: nope", 40000, said.append) == first
+        assert said == []
+    finally:
+        tools.read_chars = tools.MAX_CHARS
+        d.cleanup()
+
+
+def test_the_agent_gives_a_limited_model_the_joined_file_in_one_result():
+    import tools
+
+    class Roomy(Scripted):
+        context_chars = 40000
+
+        def context_limit(self):
+            return self.context_chars
+
+    d = _with_file("".join(f"line {i:04d} " + "x" * 40 + "\n" for i in range(1, 501)))   # ~24.5k: two pieces
+    try:
+        p = Roomy({"calls": [("read_file", {"path": "big.py"})]}, {"text": "done"})
+        history, out = run(p)
+        result = [m for m in history if m["role"] == "tool"][0]["result"]
+        assert "line 0001" in result and "line 0500" in result and result.endswith("[lines 1-500, end of file]")
+    finally:
+        d.cleanup()
 
 
 if __name__ == "__main__":

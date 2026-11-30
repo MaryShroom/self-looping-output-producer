@@ -311,9 +311,11 @@ def test_clear_command_empties_the_history_in_place():
 
 def test_read_cap_follows_the_request_limit():
     assert context.read_cap(None, 20000) == 20000
-    assert context.read_cap(200_000, 20000) == 20000
-    assert context.read_cap(40_000, 20000) == 17000
-    assert context.read_cap(16_000, 20000) == 5000
+    assert context.read_cap(None, 20000) == 20000             # no limit: the per-read maximum
+    assert context.read_cap(200_000, 20000) == 40000          # a big window: joined up to 40k, not more
+    assert context.read_cap(40_000, 20000) == 27200           # 80% of what is left after ~6k of prompt
+    assert context.read_cap(16_000, 20000) == 8000
+    assert context.read_cap(40_000, 20000, used=10_000) == 19200   # less room once the conversation grows
     assert context.read_cap(4_000, 20000) == 2000
 
 
@@ -323,12 +325,12 @@ def test_a_long_file_is_read_in_pieces_that_fit_with_an_exact_next_offset():
     with tempfile.TemporaryDirectory() as d:
         tools.ROOT = Path(d).resolve()
         (tools.ROOT / "big.py").write_text("".join(f"line {i:04d} " + "x" * 40 + "\n" for i in range(1, 400)))
-        tools.read_chars = context.read_cap(16_000, tools.MAX_CHARS)
+        tools.read_chars = context.read_cap(16_000, tools.MAX_CHARS)   # 8000
         try:
             out = tools.read_file("big.py")
         finally:
             tools.read_chars = tools.MAX_CHARS
-        assert len(out) <= 5000 + 140 and "the file continues: call read_file again with offset=" in out
+        assert len(out) <= 8000 + 140 and "the file continues: call read_file again with offset=" in out
         nxt = int(out.rsplit("offset=", 1)[1].split(" ")[0])
         assert f"line {nxt - 1:04d}" in out and f"line {nxt:04d}" not in out    # no gap, no overlap
 

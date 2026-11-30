@@ -33,7 +33,7 @@ class Project:
         self.history.append({"role": "user", "text": text})
         real = agent.context.read_cap
         if not self.capped:
-            agent.context.read_cap = lambda limit, maximum: maximum
+            agent.context.read_cap = lambda limit, maximum, used=0: maximum
         try:
             agent.run_turn(self.provider, self.history, "system prompt", say=self.out.append)
         finally:

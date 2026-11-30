@@ -1,4 +1,5 @@
 """The agent loop: model -> tools -> model ... until the model answers without a tool call."""
+import re
 import time
 
 import tools
@@ -56,6 +57,46 @@ TEXT_CALL_NUDGE = ("Your last message wrote a tool call as plain text, so nothin
                    "Call the tool through the tool-calling interface instead of writing it out.")
 
 
+_MORE = re.compile(r"\n?\[Only lines (\d+)-(\d+) are shown and the file continues: call read_file again with offset=(\d+) before you answer\]$")
+_END = re.compile(r"\[lines (\d+)-(\d+), end of file\]$")
+MAX_PIECES = 6
+
+
+def finish_read(args, result, run, budget, say=print):
+    """If a read_file result stops short of the end of the file and the model's room allows more,
+    read the next pieces for it. A small model that is handed half a file tends to explain
+    that half and stop, ignoring the note about the rest. Skipped when the model chose a `limit`
+    itself."""
+    more = _MORE.search(result) if isinstance(result, str) and "limit" not in args else None
+    if not more:
+        return result
+    start, text, pieces, last = int(more.group(1)), result[:more.start()], 1, result
+    while pieces < MAX_PIECES and budget - len(text) >= 1000:
+        more = _MORE.search(last)
+        if not more:
+            break
+        tools.read_chars = min(tools.MAX_CHARS, budget - len(text))
+        nxt = run("read_file", {**args, "offset": int(more.group(3))})
+        if not isinstance(nxt, str) or nxt.startswith("error"):
+            break
+        tail = _MORE.search(nxt) or _END.search(nxt)
+        text += "" if text.endswith("\n") else "\n"
+        text += nxt[:tail.start()] if tail else nxt
+        pieces += 1
+        last = nxt
+    if pieces == 1:
+        return result
+    if _MORE.search(last):
+        m = _MORE.search(last)
+        marker = (f"[Only lines {start}-{m.group(2)} are shown and the file continues: call read_file again "
+                  f"with offset={m.group(3)} before you answer]")
+    else:
+        m = _END.search(last)
+        marker = f"[lines {start}-{m.group(2)}, end of file]" if m else ""
+    say(f"  [read on automatically: {pieces} pieces of the file were put together]")
+    return text + marker
+
+
 def wrote_call_as_text(reply) -> bool:
     return not reply.tool_calls and any(m in (reply.text or "") for m in TEXT_CALL_MARKERS)
 
@@ -99,10 +140,14 @@ def _run_turn(provider, history, system, tool_specs, run, say) -> None:
             return
         too_many_errors = False
         limit = getattr(provider, "context_limit", None)
-        tools.read_chars = context.read_cap(limit() if limit else None, tools.MAX_CHARS)  # fits the answering model
+        budget = context.read_cap(limit() if limit else None, tools.MAX_CHARS, context.total(history))
+        tools.read_chars = min(budget, tools.MAX_CHARS)      # fits the answering model
         for call in reply.tool_calls:  # every call gets a result, even when we stop after
             say(f"  -> {call.name}({_short_args(call.args)})")
             result = run(call.name, call.args)
+            if call.name == "read_file" and budget > tools.MAX_CHARS:    # only a limited provider needs help
+                result = finish_read(call.args, result, run, budget, say)
+            tools.read_chars = min(budget, tools.MAX_CHARS)
             preview = format_preview(result)
             if preview:
                 say(preview)

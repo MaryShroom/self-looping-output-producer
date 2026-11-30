@@ -41,7 +41,7 @@
 - [x] Unicode spaces (U+202F, no-break space) in model replies show as plain spaces; control and bidi characters stay escaped
 - [x] `<NAME>_TIMEOUT` / `SLOP_TIMEOUT` (ollama default 300s); a timed-out request is no longer retried
 - [x] Ollama: model loaded at startup (`OLLAMA_WARMUP`), "loading the model" in the waiting line, load state in `/providers`
-- [x] `read_file` results are sized to the answering provider's context (half the room), always with an exact next offset
+- [x] Long `read_file` results are continued by SLOP for providers with a request limit (joined up to 80% of the room left), with an exact next offset for the rest
 - [x] A tool call written as text (local models) gets one correction per turn and is never run
 - [x] The system prompt tells the model today's date, the project folder name and the OS
 - [x] Offline test suite (fake providers, fake bwrap, real-bwrap tests that skip when unavailable)
@@ -55,6 +55,8 @@
 - [ ] Grow MODELS.md with more tested models (run `/providers test` plus a few real tasks)
 
 ## Later
+- [ ] Run a tool call the model wrote as text (`<function=...>`) through the normal approval flow, once SLOP is bigger
+      (parked: a reply that only quotes such text must not run anything)
 - [ ] Native Anthropic Messages API adapter (Anthropic calls the OpenAI-compatible route a testing aid,
       not a production one)
 - [ ] Summarise dropped turns (a model-written recap) instead of just leaving them out; could grow
