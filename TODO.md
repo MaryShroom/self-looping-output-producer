@@ -35,6 +35,10 @@
 - [x] `deny` list in `.slop.toml` (files the model may never see: all file tools, search, and the sandbox)
 - [x] Empty grep/glob results name the ignored files that do match (so the model does not conclude "not found")
 - [x] A used-up *daily* quota skips that provider for an hour (`SLOP_QUOTA_COOLDOWN`), then retries by itself; `/providers retry [name]`
+- [x] Rate-limit hints ("try again in 7s", `retryDelay`) set the cooldown; when every provider is limited and the
+      soonest is free within 30s, SLOP waits and retries once
+- [x] `/providers why [name]`: the full last error per provider
+- [x] Unicode spaces (U+202F, no-break space) in model replies show as plain spaces; control and bidi characters stay escaped
 - [x] The system prompt tells the model today's date, the project folder name and the OS
 - [x] Offline test suite (fake providers, fake bwrap, real-bwrap tests that skip when unavailable)
 

@@ -313,6 +313,12 @@ def test_visible_text_keeps_layout_but_escapes_control_characters():
     assert tools.visible_text("héllo 你好 🙂") == "héllo 你好 🙂"      # normal text untouched
 
 
+def test_unicode_spaces_in_replies_show_as_plain_spaces_but_stay_visible_in_approvals():
+    assert tools.visible_text("a\u202fb\u00a0c\u3000d") == "a b c d"
+    assert tools.visible_text("a\u200bb\u202ec") == "a\\u200bb\\u202ec"     # zero-width, bidi: still shown
+    assert tools._visible("my\u00a0file") == "my\\xa0file"                # what you approve is not softened
+
+
 def test_wrong_argument_types_get_a_clear_error():
     # what qwen2.5:0.5b actually sent: the whole argument object nested inside `command`
     out = tools.run_tool("bash", {"command": {"command": "cat evil.txt", "timeout": 30}})

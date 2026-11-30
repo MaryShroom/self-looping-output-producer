@@ -5,7 +5,8 @@ Error handling per provider:
                                    the last provider is retried with backoff
                                    (a failed provider is skipped for 60s, doubling
                                    on repeat failures, up to 10 min)
-  - rate limited (429):            fail over immediately
+  - rate limited (429):            fail over immediately; skipped for as long as the server asks
+                                   ("try again in 7s", retryDelay), else for the cooldown above
   - daily quota used up (429 that says "per day"): skipped for an hour (SLOP_QUOTA_COOLDOWN), then
                                    tried again by itself; /providers retry <name> tries it sooner
   - misconfigured (401/403/404):   disabled for the rest of the session, fail over
@@ -13,25 +14,43 @@ Error handling per provider:
   - history it cannot continue:    Gemini rejecting another provider's tool calls (400
                                    "thought_signature"): skipped for the rest of the session
   - anything else (e.g. 400):      no retry, fail over (another model may cope)
-If every provider fails, the last error is raised.
+If every provider fails but one will be free again within WAIT_MAX seconds (a per-minute rate
+limit, say), SLOP waits for it and tries once more. Otherwise the last error is raised.
 """
 import json
+import math
 import time
 
 from . import context
 from .waiting import notice
 from .base import (
     Reply, _status, is_history_rejected, is_payment_required, is_provider_fatal, is_quota_exhausted,
-    is_rate_limited, is_transient,
+    is_rate_limited, is_transient, retry_after,
 )
 
+WAIT_MAX = 30.0      # wait this long at most for a rate-limited provider instead of giving up
+ERROR_CHARS = 2000   # how much of an error /providers why keeps
 
-def _short(exc: Exception) -> str:
-    """One-line description: type, status code if any, and the start of the message."""
-    lines = str(exc).splitlines() or [""]
+
+class AllFailed(RuntimeError):
+    """Every provider failed (or is being skipped)."""
+
+
+def _clean(text: str, limit: int = ERROR_CHARS) -> str:
+    """Error text safe to print: no terminal codes, line breaks and tabs kept."""
+    text = "".join(c if c.isprintable() or c in "\n\t" else "?" for c in text)
+    return text if len(text) <= limit else text[:limit] + f" ... ({len(text) - limit} more characters)"
+
+
+def _short(exc: Exception, limit: int = 160) -> str:
+    """One-line description: type, status code if any, and the start of the message.
+    With a large limit, the whole message (line breaks included)."""
+    text = str(exc)
+    lines = text.splitlines() or [""]
     code = _status(exc)
     head = f"{type(exc).__name__}" + (f" {code}" if code else "")
-    first = "".join(c if c.isprintable() else "?" for c in lines[0][:160])  # no terminal codes
+    body = text if limit > 1000 else lines[0][:limit]
+    first = "".join(c if c.isprintable() or (limit > 1000 and c in "\n\t") else "?" for c in body)  # no terminal codes
     return f"{head}: {first}"
 
 
@@ -70,6 +89,14 @@ class FallbackProvider:
         self._trim_announced: dict[str, bool] = {}   # per provider: already told the user
         self._warned_small: set[str] = set()
         self._seen_len: dict[str, int] = {}
+        self._errors: dict[str, tuple[float, str]] = {}   # last error per provider: (when, text)
+
+    def last_error(self, name: str):
+        """(seconds ago, full sanitized error text) for a provider's latest failure, or None."""
+        if name not in self._errors:
+            return None
+        when, text = self._errors[name]
+        return max(0.0, self._clock() - when), text
 
     def status(self) -> list[dict]:
         """One entry per provider, for /providers."""
@@ -140,12 +167,39 @@ class FallbackProvider:
             )
         return view
 
+    def _soonest(self):
+        """(seconds, provider name) for the provider that frees up first, or None."""
+        now = self._clock()
+        waits = [(self._down_until[p.name] - now, p.name) for p in self.providers
+                 if p.name not in self._disabled and p.name in self._down_until]
+        return min(waits) if waits else None
+
+    def _pause(self, seconds: float, name: str, why: str):
+        seconds = max(0.0, seconds)
+        self._notify(f"  [{why}; waiting {math.ceil(seconds)}s for {name}, then trying again]")
+        self._sleep(seconds)
+
     def generate(self, system: str, history: list[dict], tools: list[dict]) -> Reply:
-        order = self._order()
-        if not order:
+        if not self._order():
             reasons = "; ".join(f"{n}: {r}" for n, r in self._disabled.items())
             raise RuntimeError(
                 f"No usable providers left ({reasons}). Check your .env, or restart SLOP to try again.")
+        now = self._clock()
+        if all(self._down_until.get(p.name, 0) > now for p in self.providers if p.name not in self._disabled):
+            soon = self._soonest()
+            if soon and soon[0] <= WAIT_MAX:
+                self._pause(soon[0] + 0.5, soon[1], "every provider is cooling down")
+        try:
+            return self._once(system, history, tools)
+        except AllFailed:
+            soon = self._soonest()
+            if soon is None or soon[0] > WAIT_MAX:
+                raise
+            self._pause(soon[0] + 0.5, soon[1], "every provider is rate limited")
+            return self._once(system, history, tools)
+
+    def _once(self, system: str, history: list[dict], tools: list[dict]) -> Reply:
+        order = self._order()
         last_exc: Exception | None = None
         for i, provider in enumerate(order):
             # Only retry (with backoff) when nothing else is left to try. With another
@@ -159,6 +213,7 @@ class FallbackProvider:
                     reply = provider.generate(system, view, tools)
                 except Exception as exc:
                     last_exc = exc
+                    self._errors[provider.name] = (self._clock(), _clean(f"{_short(exc, 10**6)}"))
                     if is_payment_required(exc):
                         self._disabled[provider.name] = "needs credits or a subscription"
                         self._notify(
@@ -182,10 +237,12 @@ class FallbackProvider:
                     if is_quota_exhausted(exc):
                         quota_hit = True
                         self._quota.add(provider.name)
-                        self._down_until[provider.name] = self._clock() + self.quota_cooldown
+                        hint = retry_after(exc)
+                        pause = max(self.quota_cooldown, hint or 0)   # a longer hint wins; a short one may be per-minute
+                        self._down_until[provider.name] = self._clock() + pause
                         self._notify(
                             f"  [{provider.name}] daily quota used up ({_short(exc)}); skipping it for "
-                            f"about {max(1, round(self.quota_cooldown / 60))} minutes "
+                            f"about {max(1, round(pause / 60))} minutes "
                             f"(/providers retry {provider.name} tries it sooner)")
                         break
                     if not is_transient(exc):
@@ -203,6 +260,7 @@ class FallbackProvider:
                 self._down_until.pop(provider.name, None)
                 self._fails.pop(provider.name, None)
                 self._quota.discard(provider.name)
+                self._errors.pop(provider.name, None)
                 return reply
             if quota_hit:
                 if i + 1 < len(order):
@@ -211,6 +269,9 @@ class FallbackProvider:
                 n = self._fails.get(provider.name, 0) + 1
                 self._fails[provider.name] = n
                 wait = min(self.cooldown * 2 ** (n - 1), self.max_cooldown)
+                hint = retry_after(last_exc) if is_rate_limited(last_exc) else None
+                if hint is not None:
+                    wait = min(hint + 1.0, self.max_cooldown)   # the server said when to come back
                 self._down_until[provider.name] = self._clock() + wait
                 if i + 1 < len(order):
                     self._notify(
@@ -219,4 +280,4 @@ class FallbackProvider:
                     )
             elif i + 1 < len(order):
                 self._notify(f"  trying {order[i + 1].name}")
-        raise RuntimeError(f"All providers failed. Last error: {_short(last_exc)}") from last_exc
+        raise AllFailed(f"All providers failed. Last error: {_short(last_exc)}") from last_exc

@@ -156,6 +156,21 @@ def test_providers_command_shows_quota_state_and_retry_clears_it():
     assert "/providers retry" in run("/help", chain)
 
 
+def test_providers_why_shows_the_whole_last_error():
+    chain, now = chain_of(Fake("a", "m1"), Fake("b", "m2"))
+    assert "a: no error recorded" in run("/providers why", chain)
+    chain._errors["a"] = (now[0] - 30, "RateLimitError 429: quota exceeded\nquotaId: GenerateRequestsPerDay... "
+                                       "'retryDelay': '34s'")
+    out = run("/providers why", chain)
+    assert "a: last error 30s ago (server asks for 34s):" in out
+    assert "  quotaId: GenerateRequestsPerDay" in out and "b: no error recorded" in out
+    only = run("/providers why a", chain)
+    assert "b:" not in only and "a: last error" in only
+    assert "no provider named 'zzz'" in run("/providers why zzz", chain)
+    assert run("/providers why a b", chain).startswith("usage:")
+    assert "/providers why" in run("/help", chain)
+
+
 if __name__ == "__main__":
     tests = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
     for t in tests:

@@ -13,6 +13,7 @@ its own message object unchanged (Gemini needs this for thought signatures).
 """
 from __future__ import annotations
 
+import re
 import uuid
 from dataclasses import dataclass, field
 from typing import Any
@@ -135,3 +136,38 @@ def is_transient(exc: Exception) -> bool:
     if isinstance(exc, (TimeoutError, ConnectionError)):
         return True
     return any(hint in type(exc).__name__ for hint in _TRANSIENT_NAME_HINTS)
+
+
+# --- retry hints ----------------------------------------------------------
+
+MAX_HINT = 86400.0
+_UNIT = {"ms": 0.001, "s": 1.0, "m": 60.0, "h": 3600.0}
+_PART = re.compile(r"(\d+(?:\.\d+)?)\s*(ms|h|m|s)(?![a-z])", re.I)
+# Groq: "Please try again in 7.66s" / "in 2m59.5s" / "in 420ms"; Gemini: "Please retry in 34.2s."
+_PHRASE = re.compile(r"(?:try again|retry)\s+in\s+((?:\d+(?:\.\d+)?\s*(?:ms|h|m|s)(?![a-z])\s*)+)", re.I)
+# Gemini's error details: 'retryDelay': '34s'
+_FIELD = re.compile(r"retry_?delay[\"']?\s*[:=]\s*[\"']?(\d+(?:\.\d+)?)\s*(ms|h|m|s)?(?![a-z])", re.I)
+
+
+def retry_after(exc: Exception) -> float | None:
+    """Seconds the server says to wait before trying again, or None when it does not say.
+    Reads the message text (Groq, Gemini) and a Retry-After header when the error carries one."""
+    text = str(exc)
+    seconds = None
+    m = _PHRASE.search(text)
+    if m:
+        seconds = sum(float(n) * _UNIT[u.lower()] for n, u in _PART.findall(m.group(1)))
+    else:
+        m = _FIELD.search(text)
+        if m:
+            seconds = float(m.group(1)) * _UNIT[(m.group(2) or "s").lower()]
+    if seconds is None:
+        headers = getattr(getattr(exc, "response", None), "headers", None)
+        try:
+            value = headers.get("retry-after") if headers is not None else None
+            seconds = float(value) if value is not None else None
+        except (AttributeError, TypeError, ValueError):
+            seconds = None
+    if seconds is None or seconds < 0:
+        return None
+    return min(seconds, MAX_HINT)

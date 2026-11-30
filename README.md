@@ -52,7 +52,11 @@ which one answered and how long it took. A provider that keeps failing is put on
 with a bad key, an unknown model or an account that needs credits is skipped for the rest of the session.
 A provider whose *daily* quota is used up (a 429 that says "per day", as Gemini, OpenRouter's free models
 and Groq do) is skipped for an hour (`SLOP_QUOTA_COOLDOWN`, in seconds) and then tried again by itself.
-`/providers` shows what is being held back and why; `/providers retry [name]` stops skipping a provider
+A per-minute rate limit that says when to come back ("try again in 7s", Gemini's `retryDelay`) puts the provider
+aside for exactly that long. If every provider is limited and the soonest is free within 30 seconds, SLOP prints
+a waiting line and tries once more instead of giving up the turn.
+`/providers` shows what is being held back and why; `/providers why [name]` prints each provider's full last
+error (is a 429 per-minute or per-day?); `/providers retry [name]` stops skipping a provider
 right now, e.g. after your quota reset or you added credits. A bad key or model fails again, and after
 editing `.env` you still restart SLOP.
 

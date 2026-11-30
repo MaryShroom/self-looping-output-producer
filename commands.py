@@ -10,6 +10,7 @@ import sessions
 import shell
 import tools
 from providers import context, models
+from providers.base import retry_after
 from providers.check import probe
 
 ask = input  # replaceable in tests
@@ -22,6 +23,7 @@ HELP = (
     "  /auto off           turn both off\n"
     "  /sandbox ...        shell sandbox settings (try /sandbox)\n"
     "  /providers          the provider chain: model, state, tool-calling warnings\n"
+    "  /providers why [name]    the full last error of each provider (per-minute or per-day limit?)\n"
     "  /providers retry [name]  stop skipping providers (cooldown, daily quota, needs credits) now\n"
     "  /providers test     one tiny live request per provider: can SLOP connect, and does the\n"
     "                      model make a tool call? (costs a few tokens each)\n"
@@ -144,6 +146,36 @@ def providers_retry(chain, only=None) -> str:
             "will fail again; after changing .env, restart SLOP.)")
 
 
+def _ago(seconds: float) -> str:
+    return f"{seconds:.0f}s ago" if seconds < 90 else f"{seconds / 60:.0f} min ago"
+
+
+def providers_why(chain, only=None) -> str:
+    names = [p.name for p in chain.providers]
+    if only is not None and only not in names:
+        return f"no provider named {only!r} in the chain (it has: {', '.join(names)})"
+    lines = []
+    for p in chain.providers:
+        if only not in (None, p.name):
+            continue
+        found = chain.last_error(p.name)
+        if not found:
+            lines.append(f"{p.name}: no error recorded since it last worked")
+            continue
+        ago, text = found
+        hint = retry_after_text(text)
+        lines.append(f"{p.name}: last error {_ago(ago)}" + (f" (server asks for {hint})" if hint else "") + ":")
+        lines += [f"  {line}" for line in text.splitlines() or [""]]
+    return "\n".join(lines)
+
+
+def retry_after_text(text: str):
+    seconds = retry_after(Exception(text))
+    if seconds is None:
+        return None
+    return f"{seconds:.0f}s" if seconds < 90 else f"{seconds / 60:.0f} min"
+
+
 def providers_test(chain, only=None) -> str:
     targets = [p for p in chain.providers if only is None or p.name == only]
     if not targets:
@@ -230,7 +262,10 @@ def handle_slash(line: str, history=None, provider=None, session=None, settings=
             return providers_test(provider, args[1] if len(args) == 2 else None)
         if args[0] == "retry" and len(args) <= 2:
             return providers_retry(provider, args[1] if len(args) == 2 else None)
-        return "usage: /providers   or   /providers test [name]   or   /providers retry [name]"
+        if args[0] == "why" and len(args) <= 2:
+            return providers_why(provider, args[1] if len(args) == 2 else None)
+        return ("usage: /providers   or   /providers test [name]   or   /providers retry [name]"
+                "   or   /providers why [name]")
     if name == "/context" and history is not None:
         return context_status(history, provider)
     if name == "/clear" and history is not None:

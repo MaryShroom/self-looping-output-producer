@@ -6,6 +6,7 @@ every shell command needs approval too (see shell.py).
 import difflib
 import os
 import sys
+import unicodedata
 from pathlib import Path
 
 import deny
@@ -95,13 +96,18 @@ def _clip(lines: list[str]) -> list[str]:
     return lines[:MAX_PREVIEW_LINES] + [f"... ({len(lines) - MAX_PREVIEW_LINES} more lines)"]
 
 
-def _visible(text: str) -> str:
+def _visible(text: str, spaces: bool = False) -> str:
     """Show control characters (escape sequences, bidi overrides, ...) as \\x1b-style text.
-    Otherwise file contents could redraw the terminal and disguise what you are approving."""
+    Otherwise file contents could redraw the terminal and disguise what you are approving.
+    With spaces=True, Unicode space characters (no-break space, U+202F, ...) become a plain space;
+    that is for the model's replies only, never for something you approve, where an odd space
+    in a path or command should stay visible."""
     out = []
     for c in text:
         if c.isprintable() or c == "\t":
             out.append(c)
+        elif spaces and unicodedata.category(c) == "Zs":
+            out.append(" ")
         else:
             out.append(f"\\x{ord(c):02x}" if ord(c) < 256 else f"\\u{ord(c):04x}")
     return "".join(out)
@@ -109,8 +115,10 @@ def _visible(text: str) -> str:
 
 def visible_text(text: str) -> str:
     """Like _visible, for multi-line text such as the model's replies: line breaks and tabs
-    stay, everything else that could control the terminal is shown as \\x1b-style text."""
-    return "\n".join(_visible(line) for line in text.split("\n"))
+    stay, Unicode spaces (U+202F, no-break space...) become plain spaces, everything else that could
+    control the terminal (escape codes, bidi overrides, zero-width characters) is shown as
+    \\x1b-style text."""
+    return "\n".join(_visible(line, spaces=True) for line in text.split("\n"))
 
 
 def _describe_new(rel: str, text: str) -> str:

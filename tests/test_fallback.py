@@ -8,7 +8,7 @@ from types import SimpleNamespace
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from providers.base import Reply, is_quota_exhausted  # noqa: E402
+from providers.base import Reply, is_quota_exhausted, retry_after  # noqa: E402
 from providers.fallback import FallbackProvider  # noqa: E402
 from providers.openai_compat import OpenAICompatProvider  # noqa: E402
 
@@ -372,6 +372,88 @@ def test_provider_error_text_cannot_inject_terminal_codes():
     fb.generate("s", [], [])
     shown = "\n".join(log)
     assert "overloaded" in shown and "\x1b" not in shown and "\x07" not in shown
+
+
+GROQ_TPM_HINT = ("Error code: 429 - Rate limit reached for model `x` on tokens per minute (TPM): Limit 6000, "
+                 "Used 5900, Requested 400. Please try again in 5.5s. Need more tokens?")
+GEMINI_RETRY = ("429 RESOURCE_EXHAUSTED. {'error': {'message': 'quota', 'details': "
+                "[{'@type': 'type.googleapis.com/google.rpc.RetryInfo', 'retryDelay': '34s'}]}}")
+
+
+def test_retry_hints_are_read_from_groq_and_gemini_errors():
+    assert retry_after(FakeErr(429, GROQ_TPM_HINT)) == 5.5
+    assert retry_after(FakeErr(429, GEMINI_RETRY)) == 34.0
+    assert retry_after(FakeErr(429, "Please try again in 2m59.5s")) == 179.5
+    assert retry_after(FakeErr(429, "try again in 420ms")) == 0.42
+    assert retry_after(FakeErr(429, "Please retry in 12.3s.")) == 12.3
+    assert retry_after(FakeErr(429, "Too many requests")) is None
+    assert retry_after(FakeErr(429, "try again in 99999h")) == 86400.0        # bounded
+    e = FakeErr(429, "slow down")
+    e.response = SimpleNamespace(headers={"retry-after": "7"})
+    assert retry_after(e) == 7.0
+
+
+def test_a_rate_limited_provider_is_skipped_for_as_long_as_the_server_asked():
+    a, b = Fake("a", [FakeErr(429, GROQ_TPM_HINT)]), Fake("b")
+    fb, log, sleeps, now = make([a, b])
+    fb.generate("s", [], [])
+    assert round(fb.status()[0]["cooldown"], 1) == 6.5          # 5.5s + 1s, not the flat 60s
+    now[0] = 7.0
+    assert fb.generate("s", [], []).provider == "a"
+
+
+def test_when_everything_is_limited_it_waits_for_the_soonest_one_and_tries_again_once():
+    a = Fake("a", [FakeErr(429, GROQ_TPM_HINT), "ok"])
+    b = Fake("b", [FakeErr(402, "402 Add credits")])
+    fb, log, sleeps, now = make([a, b])
+    assert fb.generate("s", [], []).provider == "a"
+    assert sleeps == [7.0], sleeps                          # 5.5 + 1 + 0.5 buffer
+    assert any("waiting 7s for a" in line for line in log), log
+    assert a.calls == 2
+
+
+def test_it_does_not_wait_when_the_soonest_provider_is_far_off_or_nothing_is_limited():
+    a = Fake("a", [FakeErr(429, GEMINI_DAY)] * 2)
+    fb, log, sleeps, now = make([a])
+    try:
+        fb.generate("s", [], [])
+    except RuntimeError as e:
+        assert "All providers failed" in str(e)
+    assert sleeps == [] and a.calls == 1                    # an hour away: no waiting
+    c = Fake("c", [FakeErr(503)] * 3)
+    fb, log, sleeps, now = make([c])
+    try:
+        fb.generate("s", [], [])
+    except RuntimeError:
+        pass
+    assert all(x < 5 for x in sleeps)                       # only the 1s/2s backoff, no 60s cooldown wait
+
+
+def test_the_wait_happens_only_once_per_request():
+    a = Fake("a", [FakeErr(429, GROQ_TPM_HINT)] * 5)
+    fb, log, sleeps, now = make([a])
+    try:
+        fb.generate("s", [], [])
+    except RuntimeError as e:
+        assert "All providers failed" in str(e)
+    else:
+        raise AssertionError("expected RuntimeError")
+    assert sleeps == [7.0] and a.calls == 2
+
+
+def test_why_keeps_the_full_sanitized_error_until_the_provider_works_again():
+    long_text = "429 RESOURCE_EXHAUSTED. " + "detail " * 100 + "GenerateRequestsPerDayPerProject\x1b[2J"
+    a, b = Fake("a", [FakeErr(429, long_text)]), Fake("b")
+    fb, log, sleeps, now = make([a, b])
+    fb.generate("s", [], [])
+    ago, text = fb.last_error("a")
+    assert "GenerateRequestsPerDayPerProject" in text and len(text) > 600       # not cut at 160
+    assert "\x1b" not in text
+    assert fb.last_error("b") is None
+    fb.reset("a")
+    now[0] = 5000.0
+    fb.generate("s", [], [])                                # a works again
+    assert fb.last_error("a") is None
 
 
 if __name__ == "__main__":
