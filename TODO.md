@@ -44,6 +44,7 @@
 - [x] Long `read_file` results are continued by SLOP for providers with a request limit (joined up to 80% of the room left), with an exact next offset for the rest
 - [x] A tool call written as text (local models) gets one correction per turn and is never run
 - [x] Ollama's real context window is read after the first reply (warning if too small); `/fits <file>` estimates what fits
+- [x] `cd <the project's own path>` no longer warns "outside the project"; the step-limit message says how to go on; a refused connection to Ollama says what to check
 - [x] The system prompt tells the model today's date, the project folder name and the OS
 - [x] Offline test suite (fake providers, fake bwrap, real-bwrap tests that skip when unavailable)
 
@@ -56,6 +57,8 @@
 - [ ] Grow MODELS.md with more tested models (run `/providers test` plus a few real tasks)
 
 ## Later
+- [ ] Pass the user's git name/email into the sandbox (env only) so an approved `git commit` works there
+- [ ] A `/continue` shortcut after "too many tool steps" (typing `continue` works today)
 - [ ] Run a tool call the model wrote as text (`<function=...>`) through the normal approval flow, once SLOP is bigger
       (parked: a reply that only quotes such text must not run anything)
 - [ ] Native Anthropic Messages API adapter (Anthropic calls the OpenAI-compatible route a testing aid,

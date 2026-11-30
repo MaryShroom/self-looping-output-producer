@@ -158,4 +158,4 @@ def _run_turn(provider, history, system, tool_specs, run, say) -> None:
         if too_many_errors:
             _stop(history, say, f"{streak.limit} tool errors in a row")
             return
-    _stop(history, say, "too many tool steps")
+    _stop(history, say, f"too many tool steps ({MAX_STEPS}); type 'continue' to let it go on")

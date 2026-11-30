@@ -62,7 +62,7 @@ RISKY = [
     (r"\bgit\s+(push|reset\s+--hard|clean|rebase|checkout\s+--)", "changes git history or the remote"),
     (r"\b(dd|mkfs\w*|fdisk|shred)\b", "low-level disk operation"),
     (r"\b(chmod|chown)\s+-R\b", "recursive permission change"),
-    (r"(^|[\s;&|])(\.\./|cd\s+[/~])", "reaches outside the project folder"),
+    (r"(^|[\s;&|])\.\./", "reaches outside the project folder"),
     (r"\b(shutdown|reboot|halt|poweroff|kill(all)?)\b", "stops processes or the machine"),
 ]
 
@@ -76,8 +76,22 @@ def touches_secrets_file(command: str) -> bool:
     return False
 
 
-def warnings_for(command: str) -> list[str]:
+def cd_leaves_project(command: str, cwd=None) -> bool:
+    """True if the command does `cd` to an absolute or ~ path that is not inside the project folder
+    (`cd /path/to/this/project && ...` is the model finding its way around, not leaving)."""
+    root = os.path.realpath(cwd or os.getcwd())
+    for m in re.finditer(r"(^|[\s;&|])cd\s+([/~][^\s;&|]*)", command):
+        target = os.path.expanduser(m.group(2).strip("'\""))
+        target = os.path.realpath(os.path.normpath(target))
+        if target != root and not target.startswith(root + os.sep):
+            return True
+    return False
+
+
+def warnings_for(command: str, cwd=None) -> list[str]:
     found = [msg for pattern, msg in RISKY if re.search(pattern, command)]
+    if cd_leaves_project(command, cwd):
+        found.append("reaches outside the project folder")
     if touches_secrets_file(command):
         found.append("touches a .env secrets file")
     return found
@@ -430,7 +444,7 @@ def run_command(command: str, timeout=DEFAULT_TIMEOUT, cwd=None) -> str:
     use_bwrap, label, error = _plan()
     if error:
         return error
-    warnings = warnings_for(command)
+    warnings = warnings_for(command, cwd)
     hidden = None
     if deny.active():
         if use_bwrap:

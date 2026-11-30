@@ -496,6 +496,27 @@ def test_timeouts_are_adjustable_and_local_models_get_longer():
                 os.environ[k] = v
 
 
+def test_a_refused_connection_to_ollama_says_what_to_check():
+    class APIConnectionError(Exception):
+        pass
+
+    a = Fake("ollama", [APIConnectionError("Connection error.")] * 3)
+    a.local = object()
+    fb, log, sleeps, now = make([a])
+    try:
+        fb.generate("s", [], [])
+    except RuntimeError as e:
+        assert "is it running (systemctl status ollama)" in str(e) and "lack of memory" in str(e)
+    else:
+        raise AssertionError("expected RuntimeError")
+    b = Fake("groq", [APIConnectionError("Connection error.")] * 3)              # a hosted provider: no Ollama advice
+    fb, log, sleeps, now = make([b])
+    try:
+        fb.generate("s", [], [])
+    except RuntimeError as e:
+        assert "systemctl" not in str(e)
+
+
 if __name__ == "__main__":
     tests = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
     for t in tests:

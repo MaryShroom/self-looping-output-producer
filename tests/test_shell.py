@@ -551,6 +551,20 @@ def test_run_command_rejects_non_string_commands_directly():
             raise AssertionError(f"expected ValueError for {bad!r}")
 
 
+def test_cd_into_the_project_itself_is_not_leaving_it():
+    import tempfile
+    with tempfile.TemporaryDirectory() as d:
+        root = os.path.realpath(d)
+        assert shell.warnings_for(f"cd {root} && python -m pytest", root) == []
+        assert shell.warnings_for(f"cd {root}/sub && ls", root) == []
+        assert shell.warnings_for(f"cd '{root}' && ls", root) == []
+        assert "outside the project" in " ".join(shell.warnings_for(f"cd {root}/.. && ls", root))
+        assert "outside the project" in " ".join(shell.warnings_for(f"cd {root}-other && ls", root))
+        assert "outside the project" in " ".join(shell.warnings_for(f"cd {root} && cd / && ls", root))
+        assert "outside the project" in " ".join(shell.warnings_for("cd ~ && ls", root))
+        assert "outside the project" in " ".join(shell.warnings_for(f"cd {root}/../x", root))
+
+
 if __name__ == "__main__":
     tests = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
     for t in tests:

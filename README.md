@@ -62,6 +62,8 @@ shows whether it is loaded. Ollama unloads an idle model after 5 minutes: set `O
 **Ollama's own window matters most:** without a big GPU it defaults to 4096 tokens and silently cuts the start of longer
 requests. SLOP reads the real window from Ollama after the first reply and warns if it is smaller than what SLOP may send.
 Raise it on the server (`OLLAMA_CONTEXT_LENGTH=32768`; `ollama ps` shows the `CONTEXT` it has).
+A bigger window needs more memory. If the machine starts swapping, lower it, or look at the server settings
+`OLLAMA_NUM_PARALLEL=1`, `OLLAMA_FLASH_ATTENTION=1` and `OLLAMA_KV_CACHE_TYPE=q8_0` (check your Ollama version's docs).
 `/providers` shows what is being held back and why; `/providers why [name]` prints each provider's full last
 error (is a 429 per-minute or per-day?); `/providers retry [name]` stops skipping a provider
 right now, e.g. after your quota reset or you added credits. A bad key or model fails again, and after

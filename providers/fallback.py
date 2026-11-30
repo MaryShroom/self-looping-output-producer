@@ -312,4 +312,9 @@ class FallbackProvider:
                     )
             elif i + 1 < len(order):
                 self._notify(f"  trying {order[i + 1].name}")
-        raise AllFailed(f"All providers failed. Last error: {_short(last_exc)}") from last_exc
+        hint = ""
+        if last_exc is not None and "Connection" in type(last_exc).__name__ and any(
+                getattr(p, "local", None) is not None for p in order):
+            hint = (" Ollama did not answer: is it running (systemctl status ollama)? It may have been stopped "
+                    "for lack of memory; once it is back, send your message again.")
+        raise AllFailed(f"All providers failed. Last error: {_short(last_exc)}{hint}") from last_exc
