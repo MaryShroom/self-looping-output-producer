@@ -109,9 +109,17 @@ def test_the_report_adds_up_what_each_provider_used_and_what_is_left():
     assert "tokens: 5,994 of 6,000 left" in out
     assert "the Gemini API does not say how much quota is left" in out
     assert "extra line" in out                                          # ollama's extra lines are shown when no limits
-    # smallest request per provider = the fixed part: groq 1,000 + gemini 3,000 x2 = 7,000 of 8,000
-    assert "at least: groq 1,000, gemini 3,000 tokens" in out and "roughly 87%" in out
+    # smallest request = the fixed part; only gemini has more than one request: 3,000 x2 = 6,000 of its 7,000
+    assert "at least: gemini 3,000 tokens" in out and "groq 1,000 tokens" not in out and "roughly 85%" in out
     assert usage.Ledger().report() == "No requests yet this session."
+
+
+def test_one_request_gives_no_fixed_prompt_share():
+    led = usage.Ledger(lambda: 0.0)
+    led.record("groq", Reply(text="a", usage=(806, 750)), 900)
+    assert "roughly" not in led.report() and "at least" not in led.report()
+    led.record("groq", Reply(text="a", usage=(1600, 20)), 900)
+    assert "at least: groq 806 tokens" in led.report() and "roughly 66%" in led.report()
 
 
 def test_the_chain_records_every_answered_request():

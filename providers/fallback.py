@@ -215,7 +215,15 @@ class FallbackProvider:
         self._notify(f"  [{why}; waiting {math.ceil(seconds)}s for {name}, then trying again]")
         self._sleep(seconds)
 
-    def generate(self, system: str, history: list[dict], tools: list[dict]) -> Reply:
+    @property
+    def streams(self) -> bool:
+        """True when at least one provider can hand over reply text as it arrives."""
+        return any(getattr(p, "streams", False) for p in self.providers)
+
+    def generate(self, system: str, history: list[dict], tools: list[dict], on_text=None) -> Reply:
+        """`on_text(piece)` is called with the reply text as it arrives, by providers that stream. If a
+        provider fails after some text was shown, on_text.discard() (when it has one) is called, and the
+        next provider writes the reply again from the start."""
         if not self._order():
             reasons = "; ".join(f"{n}: {r}" for n, r in self._disabled.items())
             raise RuntimeError(
@@ -226,15 +234,15 @@ class FallbackProvider:
             if soon and soon[0] <= WAIT_MAX:
                 self._pause(soon[0] + 0.5, soon[1], "every provider is cooling down")
         try:
-            return self._once(system, history, tools)
+            return self._once(system, history, tools, on_text)
         except AllFailed:
             soon = self._soonest()
             if soon is None or soon[0] > WAIT_MAX:
                 raise
             self._pause(soon[0] + 0.5, soon[1], "every provider is rate limited")
-            return self._once(system, history, tools)
+            return self._once(system, history, tools, on_text)
 
-    def _once(self, system: str, history: list[dict], tools: list[dict]) -> Reply:
+    def _once(self, system: str, history: list[dict], tools: list[dict], on_text=None) -> Reply:
         order = self._order()
         last_exc: Exception | None = None
         for i, provider in enumerate(order):
@@ -245,9 +253,16 @@ class FallbackProvider:
             quota_hit = False
             view = self._fit(provider, system, history, tools)
             for attempt in range(max_attempts):
+                shown = []
                 try:
-                    reply = provider.generate(system, view, tools)
+                    if on_text is not None and getattr(provider, "streams", False):
+                        reply = provider.generate(system, view, tools,
+                                                  on_text=lambda piece: (shown.append(1), on_text(piece)))
+                    else:
+                        reply = provider.generate(system, view, tools)
                 except Exception as exc:
+                    if shown and getattr(on_text, "discard", None):
+                        on_text.discard()
                     last_exc = exc
                     self._errors[provider.name] = (self._clock(), _clean(f"{_short(exc, 10**6)}"))
                     if is_payment_required(exc):

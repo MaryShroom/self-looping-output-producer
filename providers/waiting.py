@@ -78,6 +78,16 @@ class Waiter:
         self._thread.start()
         return self
 
+    def quiet(self) -> None:
+        """Stop showing the status line (the reply has started to arrive) and clear it."""
+        global _drawn
+        with _lock:
+            self._stop.set()
+            if self.tty and _drawn:
+                self.out.write(CLEAR)
+                self.out.flush()
+            _drawn = False
+
     def __exit__(self, *exc):
         global _drawn
         self._stop.set()

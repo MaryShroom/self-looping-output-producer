@@ -1,5 +1,6 @@
 """The agent loop: model -> tools -> model ... until the model answers without a tool call."""
 import re
+import sys
 import time
 
 import tools
@@ -50,6 +51,52 @@ def _abandon(history: list[dict], start: int) -> None:
     else:
         history.append({"role": "assistant", "text": "(I stopped: the request failed part-way.)",
                         "tool_calls": [], "raw": {}})
+
+
+def _write(text: str) -> None:
+    sys.stdout.write(text)
+    sys.stdout.flush()
+
+
+class Streamer:
+    """Shows reply text while it arrives. Passed to providers that stream as `on_text`.
+    The text is made safe piece by piece (terminal escapes show as text, as for a whole reply)."""
+
+    def __init__(self, write=_write):
+        self.write = write
+        self.on_first = None        # called once, before the first piece (hides the waiting line)
+        self.shown = ""
+        self.started = False
+
+    def __call__(self, piece: str) -> None:
+        if not piece:
+            return
+        if not self.started:
+            self.started = True
+            if self.on_first:
+                self.on_first()
+            self.write("\n")
+        self.shown += piece
+        self.write(visible_text(piece))
+
+    def discard(self) -> None:
+        """The provider failed part-way: what was shown is dropped, the next provider starts over."""
+        if self.started:
+            self.write("\n  [the partial reply above is dropped; it will be written again]\n")
+        self.shown, self.started = "", False
+
+    def interrupted(self) -> None:
+        if self.started:
+            self.write("\n")
+
+    def end(self, text: str) -> bool:
+        """The reply is complete. Shows what the provider added at the end (a cut-off note) and
+        closes the line. False if nothing was streamed, so the caller prints the whole text."""
+        if not self.started:
+            return False
+        rest = text[len(self.shown):] if text.startswith(self.shown) else ""
+        self.write((visible_text(rest) if rest else "") + "\n")
+        return True
 
 
 TEXT_CALL_MARKERS = ("<tool_call>", "<function=", "<|tool_call")   # how some local models spell a call as text
@@ -116,12 +163,20 @@ def _run_turn(provider, history, system, tool_specs, run, say) -> None:
     nudged = False
     for _ in range(MAX_STEPS):
         started = time.monotonic()
+        streamer = Streamer() if getattr(provider, "streams", False) else None
         try:
-            with Waiter(getattr(provider, "waiting_label", None) or (lambda: getattr(provider, "current", None))):
-                reply = provider.generate(system, history, tool_specs)
+            with Waiter(getattr(provider, "waiting_label", None) or (lambda: getattr(provider, "current", None))) as waiter:
+                if streamer:
+                    streamer.on_first = waiter.quiet
+                    reply = provider.generate(system, history, tool_specs, on_text=streamer)
+                else:
+                    reply = provider.generate(system, history, tool_specs)
         except (Exception, KeyboardInterrupt):
+            if streamer:
+                streamer.interrupted()
             _abandon(history, start)
             raise
+        streamed = bool(streamer and streamer.end(reply.text))     # the text is already on screen
         say(f"  ({reply.provider}, {time.monotonic() - started:.1f}s{usage.reply_suffix(reply)})")
         if not reply.text and not reply.tool_calls:
             _empty(history, say, reply.provider)
@@ -132,7 +187,7 @@ def _run_turn(provider, history, system, tool_specs, run, say) -> None:
             say("  [the model wrote a tool call as text instead of making it; asking it to try again]")
             history.append({"role": "user", "text": TEXT_CALL_NUDGE})
             continue
-        if reply.text:
+        if reply.text and not streamed:
             # The model can repeat file contents, including terminal escape codes: show them
             # as text instead of letting them clear or redraw your screen.
             say(f"\n{visible_text(reply.text)}\n")

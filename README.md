@@ -185,7 +185,8 @@ read <file>    grep <text>    ls    run <command>    empty    fail
 ```
 
 `empty` mimics a model that returns nothing, and `fail` makes it error out so you can watch failover to the
-next provider. Set `MOCK_CONTEXT_CHARS=12000` to see trimming with a few big reads.
+next provider. `stream 5` writes a reply word by word over five seconds, and `halfway` breaks a reply
+half-way (see "Replies as they are written"). Set `MOCK_CONTEXT_CHARS=12000` to see trimming with a few big reads.
 
 ## What the model is told about its surroundings
 
@@ -201,6 +202,23 @@ updated in place and named after whoever is being asked right now (it changes wh
 That tells a slow provider from a hang; Ctrl+C stops the request and leaves the conversation intact.
 When output is piped to a file, a plain line is printed every 15 seconds instead. To see it, run
 `PROVIDERS=mock python main.py` and type `slow 10`.
+
+## Replies as they are written
+
+Groq, OpenRouter, Cerebras, Ollama and the other OpenAI-compatible providers stream: the answer appears
+while the model writes it, instead of after the whole thing. The `waiting for ... Ns` line shows until the
+first words arrive. Two consequences:
+
+- The timeout (`<PROVIDER>_TIMEOUT`) now measures the pause *between pieces*, not the whole reply. A slow
+  local model that keeps writing no longer times out; one that goes silent still does.
+- If a provider fails part-way through an answer, SLOP shows `[the partial reply above is dropped; it will be
+  written again]`, discards that text (it is never stored in the conversation) and the next provider starts the
+  answer over. With only one provider left, the retry rules apply as usual.
+
+The reply line (`(groq, 4.2s, ...)`) comes after streamed text and before other text. Ctrl+C mid-answer ends the
+line and leaves the conversation as it was. Gemini does not stream yet; it answers all at once as before.
+If a server refuses streaming (an HTTP 400 that mentions it), SLOP asks it plainly from then on.
+`<PROVIDER>_STREAM=off` (for example `OLLAMA_STREAM=off`) turns streaming off for one provider.
 
 ## Saved sessions
 
@@ -309,4 +327,5 @@ The three real-sandbox tests skip themselves when bubblewrap is not usable.
 | `<PROVIDER>_CONTEXT_CHARS` | Request size limit in characters (`SLOP_CONTEXT_CHARS` for all) |
 | `<PROVIDER>_MAX_TOKENS`    | Cap on reply length (Ollama defaults to 4096)              |
 | `OLLAMA_WARMUP`            | `off` stops SLOP loading the local Ollama model at startup |
-| `<PROVIDER>_TIMEOUT`       | Seconds to wait for one reply (Ollama 300, others 30; `SLOP_TIMEOUT` for all) |
+| `<PROVIDER>_TIMEOUT`       | Seconds to wait for a reply, or between pieces of a streamed one (Ollama 300, others 30; `SLOP_TIMEOUT` for all) |
+| `<PROVIDER>_STREAM`        | `off` stops one provider streaming its replies (default on) |

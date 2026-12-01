@@ -50,6 +50,7 @@
 - [x] A model that cannot call tools (Ollama 400 "does not support tools") is skipped with a clear message; `/providers` says so
 - [x] The system prompt tells the model today's date, the project folder name and the OS
 - [x] "file not found" from `read_file`/`edit_file` names same-named files elsewhere in the project (ignored, denied and secret files never listed)
+- [x] Streamed replies for OpenAI-compatible providers: text shown as it arrives, timeout measured between pieces, a stream that fails half-way is dropped and the next provider starts over; `<PROVIDER>_STREAM=off`
 - [x] Offline test suite (fake providers, fake bwrap, real-bwrap tests that skip when unavailable)
 
 ## Next
@@ -74,7 +75,7 @@
 - [ ] TUI / GUI (long commands and diffs do not fit a small terminal window)
 - [ ] Image support: a `view_image` tool for models with vision, and a clear message otherwise
 - [ ] Optional ripgrep acceleration for `grep` when `rg` is installed
-- [ ] Stream replies as they arrive (needs a plan for a stream that fails halfway and then fails over)
+- [ ] Stream Gemini replies too (OpenAI-compatible providers stream already)
 - [ ] Automatically prune old saved sessions (keep-last-N setting)
 - [ ] `web_fetch` tool: read one web page as plain text, with approval; page text is data, never instructions
 - [ ] Subagents: a separate run with a fresh context for one sub-task (search the code, read a page) that

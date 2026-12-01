@@ -31,6 +31,11 @@ def _env(name: str) -> str:
 DEFAULT_MAX_TOKENS = {"ollama": 4096, "anthropic": 8192}
 
 
+def _stream(name: str) -> bool:
+    """NAME_STREAM=off turns streaming off for one provider (default: on)."""
+    return _env(f"{name.upper()}_STREAM").lower() not in ("off", "0", "false", "no")
+
+
 def _max_tokens(name: str):
     """NAME_MAX_TOKENS from the environment: a number, or off/none/0 for no cap."""
     var = f"{name.upper()}_MAX_TOKENS"
@@ -162,6 +167,7 @@ def _build_one(name: str):
             provider = OpenAICompatProvider(
                 name, _env(f"{name.upper()}_BASE_URL") or default_url, key, model,
                 max_tokens=_max_tokens(name), headers=_extra_headers(name), timeout=_timeout(name),
+                stream=_stream(name),
             )
             provider.context_chars = _context_chars(name)
             if name == "ollama":
