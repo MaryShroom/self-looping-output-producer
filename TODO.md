@@ -58,6 +58,7 @@
       long it waited, and the provider)
 - [ ] Try the Anthropic provider with a funded key and record the result in MODELS.md
 - [ ] Grow MODELS.md with more tested models (run `/providers test` plus a few real tasks)
+      (cold-start `explain fallback.py`: qwen3-coder:30b ~3.6 min, gpt-oss:20b ~5.4 min, qwen3:14b ~7 min)
 
 ## Later
 - [ ] Pass the user's git name/email into the sandbox (env only) so an approved `git commit` works there
@@ -74,6 +75,11 @@
 - [ ] Optional ripgrep acceleration for `grep` when `rg` is installed
 - [ ] Stream replies as they arrive (needs a plan for a stream that fails halfway and then fails over)
 - [ ] Automatically prune old saved sessions (keep-last-N setting)
+- [ ] `web_fetch` tool: read one web page as plain text, with approval; page text is data, never instructions
+- [ ] Subagents: a separate run with a fresh context for one sub-task (search the code, read a page) that
+      returns only a short summary; saves main-context tokens, costs an extra fixed prompt per run; build
+      after `web_fetch` and streaming
+- [ ] "Brief answers" setting (short prose, no tables or diagrams), a toggle once there is a GUI
 
 ## Known limits
 - bubblewrap is not a virtual machine; a kernel bug could still escape it (see SANDBOX.md)
