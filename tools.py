@@ -206,13 +206,21 @@ def _approve(summary: str) -> bool:
 
 # --- tools -----------------------------------------------------------------
 
+def _where_else(path: str) -> str:
+    """Same-named files elsewhere in the project, for a "file not found" message."""
+    names = search.similar_files(ROOT, path)
+    if not names:
+        return ""
+    return " (a file with that name is at: " + ", ".join(names) + ")"
+
+
 def read_file(path: str, offset=1, limit=DEFAULT_READ_LINES) -> str:
     """Read part of a text file, never more than read_chars (at most MAX_CHARS), without loading all of it."""
     target = _safe(path)
     if _is_secret(target):
         raise ValueError("refusing to read a secrets file")
     if not target.exists():
-        raise ValueError(f"file not found: {path}")
+        raise ValueError(f"file not found: {path}{_where_else(path)}")
     if target.is_dir():
         raise ValueError("path is a folder; use list_files")
     if not target.is_file():
@@ -301,7 +309,7 @@ def edit_file(path: str, old_text: str, new_text: str) -> str:
     if _is_protected(target):
         raise ValueError("refusing to edit a protected path (.env files and .git are off limits)")
     if not target.is_file():
-        raise ValueError("file not found (use write_file to create a new file)")
+        raise ValueError("file not found (use write_file to create a new file)" + _where_else(path))
     if not old_text:
         raise ValueError("old_text must not be empty")
     if old_text == new_text:

@@ -258,6 +258,28 @@ def find_files(root: Path, base: Path, pattern: str, max_results=DEFAULT_GLOB_RE
     return "\n".join(shown + [n for n in (_notes(more, stopped),) if n])
 
 
+SIMILAR_SECONDS = 2.0
+SIMILAR_MAX = 3
+
+
+def similar_files(root: Path, wanted: str) -> list[str]:
+    """Project files with the same name as `wanted` (a path the model guessed), case ignored, so a
+    "file not found" can say where the file really is. Obeys .gitignore and the deny list; never
+    suggests a secrets file."""
+    name = os.path.basename(wanted.replace("\\", "/").rstrip("/")).lower()
+    if not name or _is_secret_name(name):
+        return []
+    found, stop = [], time.monotonic() + SIMILAR_SECONDS
+    for p in iter_files(root, root):
+        if time.monotonic() > stop:
+            break
+        if p.name.lower() == name and not _is_secret_name(p.name):
+            found.append(p.relative_to(root).as_posix())
+            if len(found) == SIMILAR_MAX:
+                break
+    return found
+
+
 # --- grep --------------------------------------------------------------------------------------------------
 
 def _scan(root, base, rx, include_match, limit, include_ignored, single, deadline, stats=None) -> dict:

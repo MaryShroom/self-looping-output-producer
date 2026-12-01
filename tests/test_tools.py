@@ -405,6 +405,27 @@ def test_read_file_refuses_binary_folders_pipes_and_secrets():
     assert "refusing to read" in tools.run_tool("read_file", {"path": ".env", "offset": 1})
 
 
+def test_not_found_says_where_a_file_of_that_name_is():
+    e = Env()
+    e.write("providers/fallback.py", "x = 1\n")
+    e.write("docs/Fallback.PY", "y = 2\n")
+    out = tools.run_tool("read_file", {"path": "fallback.py"})
+    assert "file not found: fallback.py" in out and "docs/Fallback.PY" in out and "providers/fallback.py" in out
+    out = tools.run_tool("edit_file", {"path": "fallback.py", "old_text": "a", "new_text": "b"})
+    assert "file not found" in out and "providers/fallback.py" in out
+    assert "(a file with that name" not in tools.run_tool("read_file", {"path": "other.py"})   # no match, no hint
+
+
+def test_not_found_hint_skips_ignored_denied_and_secret_files():
+    e = Env()
+    e.write(".gitignore", "build/\n")
+    e.write("build/gen.py", "z\n")
+    e.write("sub/.env", "KEY=1\n")
+    assert "build/gen.py" not in tools.run_tool("read_file", {"path": "gen.py"})
+    assert "sub/.env" not in tools.run_tool("read_file", {"path": ".env"})
+    assert "sub/.env" not in tools.run_tool("read_file", {"path": "nope/.env"})
+
+
 def test_read_file_tolerates_bad_utf8():
     e = Env()
     (e.root / "latin.txt").write_bytes(b"caf\xe9\n")

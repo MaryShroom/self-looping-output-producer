@@ -49,6 +49,7 @@
 - [x] Shorter tool descriptions (4,794 -> 3,679 characters of tool list per request); paths are explained once in the system prompt
 - [x] A model that cannot call tools (Ollama 400 "does not support tools") is skipped with a clear message; `/providers` says so
 - [x] The system prompt tells the model today's date, the project folder name and the OS
+- [x] "file not found" from `read_file`/`edit_file` names same-named files elsewhere in the project (ignored, denied and secret files never listed)
 - [x] Offline test suite (fake providers, fake bwrap, real-bwrap tests that skip when unavailable)
 
 ## Next
