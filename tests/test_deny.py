@@ -53,6 +53,17 @@ def refused(fn, *a, **kw) -> str:
 
 # --- pattern rules ---------------------------------------------------------------------------
 
+def test_a_not_found_hint_never_names_a_denied_file():
+    files = {"secrets/target.py": "x", "public/target.py": "y", "secrets/only_here.py": "z"}
+    with project("secrets/", files=files) as root:
+        assert search.similar_files(root, "target.py") == ["public/target.py"]
+        assert search.similar_files(root, "only_here.py") == []
+        out = tools.run_tool("read_file", {"path": "only_here.py"})
+        assert "file not found" in out and "secrets" not in out
+    with project(files=files) as root:                                  # with no deny list it is found
+        assert search.similar_files(root, "only_here.py") == ["secrets/only_here.py"]
+
+
 def test_a_plain_name_matches_at_any_depth_but_not_look_alikes():
     deny.set_patterns(["super_secret.txt"])
     try:

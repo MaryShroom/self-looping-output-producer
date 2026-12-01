@@ -51,6 +51,7 @@
 - [x] The system prompt tells the model today's date, the project folder name and the OS
 - [x] "file not found" from `read_file`/`edit_file` names same-named files elsewhere in the project (ignored, denied and secret files never listed)
 - [x] Streamed replies for OpenAI-compatible providers: text shown as it arrives, timeout measured between pieces, a stream that fails half-way is dropped and the next provider starts over; `<PROVIDER>_STREAM=off`
+- [x] `SLOP_KEEP_RESULTS=N`: older long tool results become a one-line stub in the request (off by default; stored history unchanged)
 - [x] Offline test suite (fake providers, fake bwrap, real-bwrap tests that skip when unavailable)
 
 ## Next
@@ -69,6 +70,7 @@
       (parked: a reply that only quotes such text must not run anything)
 - [ ] Native Anthropic Messages API adapter (Anthropic calls the OpenAI-compatible route a testing aid,
       not a production one)
+- [ ] Try `SLOP_KEEP_RESULTS=4` on real tasks, then decide whether it should be on by default (and whether the stub should keep the first lines)
 - [ ] Summarise dropped turns (a model-written recap) instead of just leaving them out; could grow
       into notes that persist between sessions
 - [ ] Count real tokens (provider usage numbers) instead of characters

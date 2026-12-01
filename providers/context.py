@@ -16,6 +16,8 @@ is put in front of the first message that remains).
 """
 import json
 
+AGE_MIN = 4000          # a tool result shorter than this is never replaced by a stub (re-reading costs a step)
+STUB_START = "[Earlier output of "
 KEEP_OLD = 400          # characters of an old tool result that are kept
 KEEP_MIN = 200          # last resort, for the current turn
 DROP_NOTE = "[Earlier messages were dropped to fit the context window.]\n"
@@ -36,6 +38,35 @@ def read_cap(context_chars, maximum: int, used: int = 0) -> int:
         return maximum
     room = max(context_chars - 6000 - used, 0)          # ~6k goes to the system prompt and tool list
     return max(READ_MIN, min(JOIN_MAX, int(room * READ_SHARE)))
+
+
+def _stub(msg: dict, call, n: int) -> str:
+    args = ""
+    if call:
+        args = ", ".join(f"{k}={v!r}" for k, v in (call.get("args") or {}).items())
+        args = args if len(args) <= 100 else args[:97] + "..."
+    return (f"{STUB_START}{msg.get('name', 'a tool')}({args}) left out to save tokens: {n:,} characters. "
+            "Call the tool again if you need it.]")
+
+
+def age(history: list[dict], keep) -> list[dict]:
+    """The history with all but the newest `keep` tool results replaced by a one-line stub, when the
+    result is long (AGE_MIN). Meant for the copy that is sent: the stored history is never changed.
+    keep = None or 0 turns it off. Short results (errors, edit confirmations) stay as they are."""
+    if not keep:
+        return history
+    tools = [i for i, m in enumerate(history) if m.get("role") == "tool"]
+    old = tools[:-keep] if len(tools) > keep else []
+    if not old:
+        return history
+    calls = {c["id"]: c for m in history for c in (m.get("tool_calls") or []) if c.get("id")}
+    out = list(history)
+    for i in old:
+        msg = history[i]
+        result = msg.get("result") or ""
+        if len(result) >= AGE_MIN and not result.startswith(STUB_START):
+            out[i] = {**msg, "result": _stub(msg, calls.get(msg.get("id")), len(result))}
+    return out
 
 
 def size(msg: dict) -> int:

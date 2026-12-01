@@ -168,6 +168,19 @@ context window is set on the Ollama side and is often small; raise it there if y
 `read_file` returns at most 20,000 characters per call. For a provider with a request limit, SLOP reads the next pieces
 itself and joins them, up to about 80% of the room the conversation has left (never more than 40,000), so a small
 model is not handed half a file. What does not fit ends with `call read_file again with offset=N before you answer`.
+
+**Saving tokens on a long task (off by default).** Each step resends everything, so a task that reads five big files
+pays for those files on every later step: in one real run the fixed prompt was about 5% of the input and old file
+reads most of the rest. `SLOP_KEEP_RESULTS=4` (or `<PROVIDER>_KEEP_RESULTS`, a number from 1 to 50, or `off`) sends only
+the newest 4 tool results in full; an older result longer than 4,000 characters is replaced by one line such as
+`[Earlier output of read_file(path='search.py') left out to save tokens: 9,000 characters. Call the tool again if you need it.]`.
+Short results (errors, edit confirmations) are never stubbed, and your stored conversation is never changed. The cost is an
+extra read when the model needs a file it read several steps ago, and a very small or eager model can loop on that. In one
+test it read the same three files 14 times. So match the setting to the limit you actually hit: a **token** limit (Groq's
+8,000 a minute) gains from it, a **request** limit (OpenRouter's 50 free requests a day) loses, because every re-read is
+one more request. For example `GROQ_KEEP_RESULTS=4` and `OPENROUTER_KEEP_RESULTS=off`. Compare the `in` tokens, or use `/usage`. Providers that cache the start of the
+conversation (some do, quietly) lose a little of that saving when an old result becomes a stub.
+
 If a model writes a tool call out as text (`<tool_call>`, `<function=...>`) instead of making it, SLOP does not run
 the text; it asks the model once per turn to use the real tool interface.
 

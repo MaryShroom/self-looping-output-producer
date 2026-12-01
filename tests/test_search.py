@@ -254,6 +254,29 @@ def test_glob_special_characters_are_literal():
     assert search.compile_glob("[!a]x")("bx") and not search.compile_glob("[!a]x")("ax")
 
 
+# --- similar_files -----------------------------------------------------------------------------------
+
+def test_similar_files_matches_basename_case_insensitive_and_skips_dirs():
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        for rel in ["src/Target.PY", "lib/TARGET.py", "docs/Target.py",
+                    "node_modules/Target.py", "__pycache__/Target.py", ".env"]:
+            p = root / rel
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_text("x\n")
+        # exact basename match, case-insensitive; at most SIMILAR_MAX = 3;
+        # SKIP_DIRS and secret (.env) files are never suggested
+        assert search.similar_files(root, "target.py") == [
+            "docs/Target.py", "lib/TARGET.py", "src/Target.PY",
+        ]
+        assert search.similar_files(root, "nope.py") == []
+        assert search.similar_files(root, ".env") == []
+        # directory parts are stripped; only the basename is used
+        assert search.similar_files(root, "a/b/../target.py") == [
+            "docs/Target.py", "lib/TARGET.py", "src/Target.PY",
+        ]
+
+
 # ===== tool wiring ===================================================================================
 
 def test_tools_are_registered_and_described():

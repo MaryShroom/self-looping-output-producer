@@ -79,6 +79,25 @@ def _context_chars(name: str):
     return DEFAULT_CONTEXT_CHARS.get(name, FALLBACK_CONTEXT_CHARS)
 
 
+def _keep_results(name: str):
+    """<NAME>_KEEP_RESULTS, else SLOP_KEEP_RESULTS: how many of the newest tool results are sent in full
+    (older long ones become a one-line stub). Unset, off or 0 = send everything."""
+    for var in (f"{name.upper()}_KEEP_RESULTS", "SLOP_KEEP_RESULTS"):
+        raw = _env(var).lower()
+        if not raw:
+            continue
+        if raw in ("off", "none", "0"):
+            return None
+        try:
+            value = int(raw)
+        except ValueError:
+            raise ConfigError(f"{var} must be a whole number from 1 to 50 (or off), not {raw!r}") from None
+        if not 1 <= value <= 50:
+            raise ConfigError(f"{var} must be from 1 to 50 (or off)")
+        return value
+    return None
+
+
 # Seconds to wait for one reply. A local model on a CPU has to load itself and read the whole
 # conversation before it answers, which takes minutes; hosted services answer or fail quickly.
 DEFAULT_TIMEOUT = {"ollama": 300.0}
@@ -144,6 +163,7 @@ def _build_one(name: str):
             raise ConfigError(f"missing package ({e}); run pip install -r requirements.txt")
         provider = GeminiProvider(model=_env("GEMINI_MODEL") or None, api_key=key, timeout=_timeout(name))
         provider.context_chars = _context_chars(name)
+        provider.keep_results = _keep_results(name)
         return provider
 
     if name == "mock":                       # offline stand-in for a model; see providers/mock.py
@@ -151,6 +171,7 @@ def _build_one(name: str):
 
         provider = MockProvider()
         provider.context_chars = _context_chars(name)
+        provider.keep_results = _keep_results(name)
         return provider
 
     if name in OPENAI_COMPAT:
@@ -170,6 +191,7 @@ def _build_one(name: str):
                 stream=_stream(name),
             )
             provider.context_chars = _context_chars(name)
+            provider.keep_results = _keep_results(name)
             if name == "ollama":
                 from .ollama import OllamaState
 

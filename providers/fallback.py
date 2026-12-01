@@ -185,7 +185,9 @@ class FallbackProvider:
         return ready + cooling
 
     def _fit(self, provider, system: str, history: list[dict], tools: list[dict]) -> list[dict]:
-        """The history as this provider should see it (shortened if it has a size limit)."""
+        """The history as this provider should see it: old long tool results stubbed (when keep_results
+        is set for it), then shortened if it has a size limit."""
+        history = context.age(history, getattr(provider, "keep_results", None))
         limit = getattr(provider, "context_chars", None)
         if not limit:
             return history

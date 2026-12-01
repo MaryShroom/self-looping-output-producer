@@ -285,6 +285,114 @@ def test_bad_context_limits_are_rejected():
         restore(saved, added + ["SLOP_CONTEXT_CHARS"])
 
 
+# ===== aging old tool results (SLOP_KEEP_RESULTS) ======================================================
+
+def aged_history():
+    h = [{"role": "user", "text": "look at the files"}]
+    for n, (name, args, size) in enumerate([("read_file", {"path": "a.py"}, 9000), ("grep", {"pattern": "x"}, 300),
+                                            ("read_file", {"path": "b.py"}, 4500), ("read_file", {"path": "c.py"}, 5000)]):
+        h.append({"role": "assistant", "text": "", "tool_calls": [{"id": f"c{n}", "name": name, "args": args}], "raw": {}})
+        h.append({"role": "tool", "id": f"c{n}", "name": name, "result": "x" * size})
+    return h
+
+
+def test_age_stubs_old_long_results_and_keeps_the_newest_in_full():
+    h = aged_history()
+    out = context.age(h, 2)
+    results = [m["result"] for m in out if m["role"] == "tool"]
+    assert results[0].startswith("[Earlier output of read_file(path='a.py') left out to save tokens: 9,000 characters.")
+    assert results[1] == "x" * 300                        # short: never stubbed, even though it is old
+    assert results[2] == "x" * 4500 and results[3] == "x" * 5000       # the newest two stay whole
+    assert len(out) == len(h) and [m["role"] for m in out] == [m["role"] for m in h]
+
+
+def test_age_leaves_mid_sized_results_alone():
+    h = [{"role": "assistant", "text": "", "tool_calls": [{"id": "a", "name": "read_file", "args": {}}], "raw": {}},
+         {"role": "tool", "id": "a", "name": "read_file", "result": "x" * (context.AGE_MIN - 1)},
+         {"role": "tool", "id": "b", "name": "read_file", "result": "x" * context.AGE_MIN},
+         {"role": "tool", "id": "c", "name": "grep", "result": "ok"}]
+    out = context.age(h, 1)
+    assert out[1]["result"] == "x" * (context.AGE_MIN - 1)               # a small piece is cheaper to keep
+    assert out[2]["result"].startswith("[Earlier output of read_file")
+
+
+def test_age_never_changes_the_stored_history_and_is_idempotent():
+    h = aged_history()
+    before = [dict(m) for m in h]
+    once = context.age(h, 1)
+    assert h == before and once is not h
+    assert context.age(once, 1) == once                   # a stub is not stubbed again
+    assert [m["result"] for m in context.age(once, 1) if m["role"] == "tool"][3] == "x" * 5000
+
+
+def test_age_is_off_unless_asked_and_leaves_short_histories_alone():
+    h = aged_history()
+    assert context.age(h, None) is h and context.age(h, 0) is h
+    assert context.age(h, 4) is h and context.age(h, 10) is h       # nothing is older than the newest 4
+
+
+def test_age_stub_names_the_call_even_when_the_call_is_missing_and_shortens_long_arguments():
+    h = [{"role": "user", "text": "x"}, {"role": "tool", "id": "zz", "name": "bash", "result": "y" * 5000},
+         {"role": "tool", "id": "k", "name": "bash", "result": "ok"}]
+    assert context.age(h, 1)[1]["result"].startswith("[Earlier output of bash() left out")
+    long_args = {"command": "echo " + "a" * 300}
+    h = [{"role": "assistant", "text": "", "tool_calls": [{"id": "c", "name": "bash", "args": long_args}], "raw": {}},
+         {"role": "tool", "id": "c", "name": "bash", "result": "y" * 5000}, {"role": "tool", "id": "d", "name": "x", "result": "z"}]
+    stub = context.age(h, 1)[1]["result"]
+    assert "..." in stub and len(stub) < 300
+
+
+class Sized:
+    def __init__(self, name, keep=None, limit=None):
+        self.name, self.model, self.keep_results, self.context_chars = name, "m", keep, limit
+        self.seen = []
+
+    def generate(self, system, history, tools):
+        self.seen.append(history)
+        return Reply(text="ok", provider=self.name)
+
+
+def test_each_provider_gets_its_own_view_of_the_same_history():
+    h = aged_history()
+    lean, full = Sized("lean", keep=1), Sized("full")
+    FallbackProvider([lean, full], notify=lambda *_: None).generate("s", h, [])
+    assert context.total(lean.seen[0]) < context.total(h) and "left out to save tokens" in lean.seen[0][2]["result"]
+    FallbackProvider([full], notify=lambda *_: None).generate("s", h, [])
+    assert full.seen[0] is h and "left out" not in full.seen[0][2]["result"]
+    assert h[2]["result"] == "x" * 9000                                    # the stored history is untouched
+
+
+def test_aging_and_size_limits_work_together():
+    h = aged_history()
+    p = Sized("p", keep=1, limit=5000 + 6000)
+    FallbackProvider([p], notify=lambda *_: None).generate("s", h, [])
+    assert "left out to save tokens" in p.seen[0][2]["result"]
+
+
+def test_keep_results_setting():
+    saved = {k: os.environ.pop(k) for k in list(os.environ) if k.endswith("_KEEP_RESULTS")}
+    try:
+        assert providers._keep_results("groq") is None
+        os.environ["SLOP_KEEP_RESULTS"] = "4"
+        assert providers._keep_results("groq") == 4 and providers._keep_results("ollama") == 4
+        os.environ["OLLAMA_KEEP_RESULTS"] = "off"                           # the specific variable wins
+        assert providers._keep_results("ollama") is None and providers._keep_results("gemini") == 4
+        os.environ["GROQ_KEEP_RESULTS"] = "2"
+        assert providers._keep_results("groq") == 2
+        for bad in ("lots", "-1", "51", "1.5"):
+            os.environ["SLOP_KEEP_RESULTS"] = bad
+            try:
+                providers._keep_results("gemini")
+            except providers.ConfigError as e:
+                assert "SLOP_KEEP_RESULTS" in str(e)
+            else:
+                raise AssertionError(bad)
+    finally:
+        for k in ("SLOP_KEEP_RESULTS", "OLLAMA_KEEP_RESULTS", "GROQ_KEEP_RESULTS"):
+            os.environ.pop(k, None)
+        os.environ.update(saved)
+
+
 # ===== /context and /clear ===============================================================================
 
 def cmd(line, history, provider=None):
