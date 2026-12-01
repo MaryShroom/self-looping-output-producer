@@ -13,7 +13,8 @@ from pathlib import Path
 BASE = (
     "You are a coding assistant running in the user's terminal. "
     "Use the available tools only when the request needs information from the user's project; "
-    "answer greetings and general questions directly. Be concise and accurate."
+    "answer greetings and general questions directly. File paths are relative to the project folder. "
+    "Be concise and accurate."
 )
 
 WEEKDAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")

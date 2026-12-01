@@ -360,16 +360,14 @@ _IMPLS = {
 TOOL_SPECS = [
     {
         "name": "read_file",
-        "description": (
-            "Read a text file. Returns up to 500 lines per call (at most 20000 characters); "
-            "when more follow, the result ends with the offset to use next."
-        ),
+        "description": ("Read a text file, up to 500 lines per call. If more follow, the result ends "
+                        "with the offset to use next."),
         "parameters": {
             "type": "object",
             "properties": {
-                "path": {"type": "string", "description": "File path relative to the project root."},
-                "offset": {"type": "integer", "description": "Line number to start at (first line is 1). Default 1."},
-                "limit": {"type": "integer", "description": "Maximum number of lines to return (default 500, max 2000)."},
+                "path": {"type": "string", "description": "File path."},
+                "offset": {"type": "integer", "description": "First line to read (starts at 1)."},
+                "limit": {"type": "integer", "description": "Lines to return (default 500, max 2000)."},
             },
             "required": ["path"],
         },
@@ -380,133 +378,84 @@ TOOL_SPECS = [
         "parameters": {
             "type": "object",
             "properties": {
-                "path": {
-                    "type": "string",
-                    "description": "Directory relative to the project root. Defaults to '.'.",
-                }
+                "path": {"type": "string", "description": "Directory (default '.')."}
             },
         },
     },
     {
         "name": "edit_file",
-        "description": (
-            "Change an existing file by replacing one exact piece of text. old_text must match "
-            "the file exactly (including whitespace and indentation) and must appear exactly "
-            "once; include a few surrounding lines to make it unique. Read the file first. "
-            "Prefer this over write_file for changes to existing files. The user is asked to "
-            "approve the change."
-        ),
+        "description": ("Replace one exact piece of text in an existing file. old_text must match "
+                        "exactly (whitespace included) and appear once; add surrounding lines to make it "
+                        "unique. Read the file first. Prefer this over write_file. The user approves the change."),
         "parameters": {
             "type": "object",
             "properties": {
-                "path": {"type": "string", "description": "File path relative to the project root."},
-                "old_text": {"type": "string", "description": "Exact text to replace (must be unique in the file)."},
-                "new_text": {"type": "string", "description": "Text to put in its place."},
+                "path": {"type": "string", "description": "File path."},
+                "old_text": {"type": "string", "description": "Exact text to replace."},
+                "new_text": {"type": "string", "description": "Replacement text."},
             },
             "required": ["path", "old_text", "new_text"],
         },
     },
     {
         "name": "write_file",
-        "description": (
-            "Create a new file, or completely overwrite an existing one, with the given content. "
-            "For small changes to an existing file use edit_file instead. The user is asked to "
-            "approve the change."
-        ),
+        "description": ("Create a file, or overwrite one completely. Use edit_file for small changes. "
+                        "The user approves the change."),
         "parameters": {
             "type": "object",
             "properties": {
-                "path": {"type": "string", "description": "File path relative to the project root."},
-                "content": {"type": "string", "description": "The full new content of the file."},
+                "path": {"type": "string", "description": "File path."},
+                "content": {"type": "string", "description": "Full file content."},
             },
             "required": ["path", "content"],
         },
     },
     {
         "name": "bash",
-        "description": (
-            "Run a shell command in the project folder and return its exit code and output "
-            "(stdout and stderr combined). Use it for things like running tests, git, or "
-            "package managers. Do not use it to read, search or edit files (use read_file, "
-            "list_files, grep, glob and edit_file) or to look for secrets. There is no "
-            "interactive input, so "
-            "commands that prompt will fail; use non-interactive flags. The user must approve "
-            "every command."
-        ),
+        "description": ("Run a shell command in the project folder; returns the exit code and output. "
+                        "Use it for tests, git and package managers, not to read, search or edit files "
+                        "(use read_file, list_files, grep, glob, edit_file) or to look for secrets. "
+                        "No interactive input: use non-interactive flags. The user approves every command."),
         "parameters": {
             "type": "object",
             "properties": {
-                "command": {"type": "string", "description": "The shell command to run."},
-                "timeout": {
-                    "type": "integer",
-                    "description": "Seconds before the command is killed (default 30, max 120).",
-                },
+                "command": {"type": "string", "description": "The command."},
+                "timeout": {"type": "integer", "description": "Seconds before it is killed (default 30, max 120)."},
             },
             "required": ["command"],
         },
     },
     {
         "name": "grep",
-        "description": (
-            "Search the contents of files for a regular expression (Python syntax). Returns "
-            "matching lines as 'path:line: text'. Skips .git, virtual environments, "
-            "node_modules, anything .gitignore excludes, binary files, files over 1 MB and .env files. Use `include` to limit "
-            "which files are searched (for example '*.py'); use read_file to see a file in full."
-        ),
+        "description": ("Search file contents with a regular expression. Returns 'path:line: text'. "
+                        "Skips .git, virtual environments, node_modules, .gitignore'd, binary and large "
+                        "files, and .env files. Use read_file to see a whole file."),
         "parameters": {
             "type": "object",
             "properties": {
-                "pattern": {"type": "string", "description": "Regular expression to search for."},
-                "path": {
-                    "type": "string",
-                    "description": "Folder or file to search, relative to the project root. Defaults to '.'.",
-                },
-                "include": {
-                    "type": "string",
-                    "description": "Only search files matching this glob, e.g. '*.py' or 'src/**/*.ts'.",
-                },
-                "ignore_case": {"type": "boolean", "description": "Case-insensitive. Default false."},
-                "literal": {
-                    "type": "boolean",
-                    "description": "Treat pattern as plain text instead of a regular expression. Default false.",
-                },
-                "max_results": {
-                    "type": "integer",
-                    "description": "Maximum matching lines to return (default 100, max 500).",
-                },
-                "include_ignored": {
-                    "type": "boolean",
-                    "description": "Also search files that .gitignore excludes (build output, "
-                                   "dependencies). Default false.",
-                },
+                "pattern": {"type": "string", "description": "Regular expression."},
+                "path": {"type": "string", "description": "Folder or file (default '.')."},
+                "include": {"type": "string", "description": "Only files matching this glob, e.g. '*.py'."},
+                "ignore_case": {"type": "boolean", "description": "Default false."},
+                "literal": {"type": "boolean", "description": "Plain text, not a regex. Default false."},
+                "max_results": {"type": "integer", "description": "Default 100, max 500."},
+                "include_ignored": {"type": "boolean", "description": "Also search .gitignore'd files. Default false."},
             },
             "required": ["pattern"],
         },
     },
     {
         "name": "glob",
-        "description": (
-            "Find files by name pattern. Examples: '**/*.py' (all Python files), "
-            "'tests/test_*.py', '*.{md,txt}'. A pattern without '/' (like '*.py') matches file "
-            "names at any depth. Returns paths relative to the project root; skips .git, "
-            "virtual environments, node_modules and anything .gitignore excludes."
-        ),
+        "description": ("Find files by name pattern, e.g. '**/*.py', 'tests/test_*.py'. A pattern without '/' "
+                        "matches names at any depth. Skips .git, virtual environments, node_modules and "
+                        ".gitignore'd files."),
         "parameters": {
             "type": "object",
             "properties": {
-                "pattern": {"type": "string", "description": "Glob pattern, e.g. '**/*.py'."},
-                "path": {
-                    "type": "string",
-                    "description": "Folder to search in, relative to the project root. Defaults to '.'.",
-                },
-                "max_results": {
-                    "type": "integer",
-                    "description": "Maximum paths to return (default 200, max 1000).",
-                },
-                "include_ignored": {
-                    "type": "boolean",
-                    "description": "Also list files that .gitignore excludes. Default false.",
-                },
+                "pattern": {"type": "string", "description": "Glob pattern."},
+                "path": {"type": "string", "description": "Folder (default '.')."},
+                "max_results": {"type": "integer", "description": "Default 200, max 1000."},
+                "include_ignored": {"type": "boolean", "description": "Also list .gitignore'd files. Default false."},
             },
             "required": ["pattern"],
         },

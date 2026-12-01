@@ -21,7 +21,8 @@ from providers.ollama import OllamaState  # noqa: E402
 class Server:
     """Pretends to be Ollama: /api/ps lists `loaded`; /api/generate loads whatever it is asked for."""
 
-    def __init__(self, loaded=(), window=None):
+    def __init__(self, loaded=(), window=None, capabilities=None):
+        self.capabilities = capabilities
         self.loaded = list(loaded)
         self.window = window
         self.posts = []
@@ -48,6 +49,9 @@ class Server:
 
             def do_POST(self):
                 body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                if self.path == "/api/show":
+                    self._send({} if outer.capabilities is None else {"capabilities": outer.capabilities})
+                    return
                 outer.posts.append((self.path, body))
                 outer.loaded.append(body["model"])
                 self._send({"done": True})
@@ -287,6 +291,22 @@ def test_fits_tells_what_reaches_the_model_and_whether_ollamas_window_holds_it()
         finally:
             tools.ROOT = old
             srv.close()
+
+
+def test_a_model_without_tool_support_is_recognised_and_not_warmed_up():
+    srv = Server([], capabilities=["completion"])
+    try:
+        st = OllamaState(srv.url, "starcoder2:15b")
+        assert st.tools_supported() is False
+        assert "does not support tool calling" in st.describe()
+        assert st.start_warm_up() is None and srv.posts == []            # nothing is loaded for a model SLOP cannot use
+        srv.capabilities = ["completion", "tools"]
+        assert OllamaState(srv.url, "qwen3:8b").tools_supported() is True
+        srv.capabilities = None                                          # an Ollama that does not say
+        assert OllamaState(srv.url, "x:1").tools_supported() is None
+    finally:
+        srv.close()
+    assert OllamaState("http://127.0.0.1:1/v1", "x:1").tools_supported() is None
 
 
 if __name__ == "__main__":

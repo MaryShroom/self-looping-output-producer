@@ -26,7 +26,7 @@ from . import context
 from .waiting import notice
 from .usage import Ledger
 from .base import (
-    Reply, _status, is_history_rejected, is_payment_required, is_provider_fatal, is_quota_exhausted,
+    Reply, _status, is_history_rejected, is_no_tool_support, is_payment_required, is_provider_fatal, is_quota_exhausted,
     is_rate_limited, is_timeout, is_transient, retry_after,
 )
 
@@ -262,6 +262,13 @@ class FallbackProvider:
                             f"  [{provider.name}] disabled for this session "
                             f"({_short(exc)}) - check its key/model in .env"
                         )
+                        break
+                    if is_no_tool_support(exc):
+                        model = getattr(provider, "model", None) or "this model"
+                        self._disabled[provider.name] = f"{model} does not support tool calling"
+                        self._notify(
+                            f"  [{provider.name}] {model} does not support tool calling, and SLOP cannot work "
+                            "without it: skipping it for this session. Pick another model (see MODELS.md)")
                         break
                     if is_history_rejected(exc):
                         self._disabled[provider.name] = (

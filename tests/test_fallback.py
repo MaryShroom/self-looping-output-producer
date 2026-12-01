@@ -547,6 +547,37 @@ def test_the_number_of_retries_is_adjustable():
             os.environ["SLOP_RETRIES"] = old
 
 
+NO_TOOLS = "Error code: 400 - registry.ollama.ai/library/starcoder2:15b does not support tools"
+
+
+def test_a_model_that_cannot_call_tools_is_skipped_for_the_session_with_a_clear_reason():
+    from providers.base import is_no_tool_support
+    assert is_no_tool_support(FakeErr(400, NO_TOOLS))
+    assert not is_no_tool_support(FakeErr(500, NO_TOOLS)) and not is_no_tool_support(FakeErr(400, "bad json"))
+    a, b = Fake("ollama", [FakeErr(400, NO_TOOLS)]), Fake("groq")
+    a.model = "starcoder2:15b"
+    fb, log, sleeps, now = make([a, b])
+    assert fb.generate("s", [], []).provider == "groq"
+    assert any("starcoder2:15b does not support tool calling" in x and "MODELS.md" in x for x in log), log
+    assert a.calls == 1 and sleeps == []                                 # no retries
+    fb.generate("s", [], [])
+    assert a.calls == 1                                                  # not tried again this session
+    only, log2 = Fake("ollama", [FakeErr(400, NO_TOOLS)]), []
+    only.model = "starcoder2:15b"
+    fb2, log2, _, _ = make([only])
+    try:
+        fb2.generate("s", [], [])
+    except RuntimeError:
+        pass
+    assert any("does not support tool calling" in x for x in log2)
+    try:
+        fb2.generate("s", [], [])
+    except RuntimeError as e:
+        assert "does not support tool calling" in str(e)                 # later turns: "No usable providers left (...)"
+    else:
+        raise AssertionError("expected RuntimeError")
+
+
 if __name__ == "__main__":
     tests = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
     for t in tests:

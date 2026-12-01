@@ -131,6 +131,12 @@ def is_history_rejected(exc: Exception) -> bool:
     return _status(exc) == 400 and "thought_signature" in str(exc).lower()
 
 
+def is_no_tool_support(exc: Exception) -> bool:
+    """True when the server says the model cannot call tools (Ollama: '<model> does not support
+    tools'). SLOP cannot work without them, and every later request would fail the same way."""
+    return _status(exc) == 400 and "does not support tools" in str(exc).lower()
+
+
 def is_timeout(exc: Exception) -> bool:
     """True when the request ran out of time. Asking again right away only repeats a slow
     request (and makes a local Ollama start over), so it is not retried with backoff."""

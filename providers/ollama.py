@@ -77,6 +77,16 @@ class OllamaState:
         names = {_tag(str(m.get("model") or m.get("name") or "")) for m in running}
         return _tag(self.model) in names
 
+    def tools_supported(self):
+        """True/False if Ollama says whether the model can call tools (its 'capabilities' list), None if
+        it does not say (an older Ollama, or the model is not installed)."""
+        try:
+            info = self._request("/api/show", {"model": self.model})
+        except Exception:
+            return None
+        caps = info.get("capabilities")
+        return ("tools" in caps) if isinstance(caps, list) else None
+
     def window(self):
         """The context window (tokens) Ollama gave the loaded model, or None (not loaded, or an Ollama
         too old to say)."""
@@ -123,7 +133,7 @@ class OllamaState:
 
     def start_warm_up(self) -> threading.Thread | None:
         """Load the model in the background. Skipped when it is loaded already, hosted, or unreachable."""
-        if is_cloud(self.model) or self.loaded() is not False:
+        if is_cloud(self.model) or self.loaded() is not False or self.tools_supported() is False:
             return None
         thread = threading.Thread(target=self.warm_up, daemon=True)
         thread.start()
@@ -134,6 +144,8 @@ class OllamaState:
             return "hosted model"
         if self.warming:
             return "loading the model into memory"
+        if self.tools_supported() is False:
+            return "this model does not support tool calling, so SLOP cannot use it: pick another (see MODELS.md)"
         state = self.loaded()
         if state:
             window = self.window()

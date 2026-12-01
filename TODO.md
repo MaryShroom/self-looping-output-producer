@@ -46,6 +46,8 @@
 - [x] Ollama's real context window is read after the first reply (warning if too small); `/fits <file>` estimates what fits
 - [x] `cd <the project's own path>` no longer warns "outside the project"; the step-limit message says how to go on; a refused connection to Ollama says what to check
 - [x] Token counts on every reply line and `/usage` (totals, fixed-prompt share, what is left per provider)
+- [x] Shorter tool descriptions (4,794 -> 3,679 characters of tool list per request); paths are explained once in the system prompt
+- [x] A model that cannot call tools (Ollama 400 "does not support tools") is skipped with a clear message; `/providers` says so
 - [x] The system prompt tells the model today's date, the project folder name and the OS
 - [x] Offline test suite (fake providers, fake bwrap, real-bwrap tests that skip when unavailable)
 
