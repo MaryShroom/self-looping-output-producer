@@ -153,7 +153,8 @@ Every request carries the whole conversation, so long sessions get big and slow,
 
 Your stored conversation is never changed, so after a failover a provider with a bigger window still
 sees everything. When trimming starts you get one notice, e.g.
-`[context trimmed for ollama: older messages are left out ...]`.
+`[context trimmed for ollama: older messages are left out ...]`. If a server answers 413 (request too large, e.g. Groq's
+8,000-token minute), SLOP lowers that provider's limit for the session and asks again at once; set `<PROVIDER>_CONTEXT_CHARS` to keep the lower value.
 
 ```
 /context   conversation size and each provider's limit, and whether it is being trimmed

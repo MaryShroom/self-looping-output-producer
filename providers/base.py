@@ -143,13 +143,45 @@ def is_timeout(exc: Exception) -> bool:
     return isinstance(exc, TimeoutError) or "Timeout" in type(exc).__name__
 
 
+# Some models (gpt-oss on Groq, for one) now and then write a tool call the server cannot read, e.g.
+# "tool call validation failed: attempted to call tool 'commentary' which was not in request.tools".
+# The server answers with an error (HTTP 400, or no status when it arrives inside a stream). The same
+# request usually works on the next try, so it is retried like an overload, not given up on.
+_BAD_CALL_TEXT = ("tool call validation failed", "tool_use_failed", "failed to call a function",
+                  "failed_generation")
+
+
+def is_malformed_call(exc: Exception) -> bool:
+    return _status(exc) in (None, 400) and any(t in str(exc).lower() for t in _BAD_CALL_TEXT)
+
+
 def is_transient(exc: Exception) -> bool:
-    """True for errors worth retrying or failing over on (overload, rate limit, network)."""
-    if _status(exc) in TRANSIENT_CODES:
+    """True for errors worth retrying or failing over on (overload, rate limit, network, a tool call
+    the model wrote badly)."""
+    if _status(exc) in TRANSIENT_CODES or is_malformed_call(exc):
         return True
     if isinstance(exc, (TimeoutError, ConnectionError)):
         return True
     return any(hint in type(exc).__name__ for hint in _TRANSIENT_NAME_HINTS)
+
+
+# --- a request the server says is too big --------------------------------------
+
+_TOO_LARGE = re.compile(r"limit\s+(\d[\d,]*)\D{1,40}?requested\s+(\d[\d,]*)", re.I)
+
+
+def request_too_large(exc: Exception):
+    """None, or how much smaller the request must become (a factor below 1) after HTTP 413. Groq says
+    "Request too large ... tokens per minute (TPM): Limit 8000, Requested 9203": waiting never helps, since
+    that one request can never fit, so the request limit has to come down. Without numbers: 25% smaller."""
+    if _status(exc) != 413:
+        return None
+    m = _TOO_LARGE.search(str(exc))
+    if m:
+        limit, asked = (int(g.replace(",", "")) for g in m.groups())
+        if 0 < limit < asked:
+            return min(0.9, 0.9 * limit / asked)
+    return 0.75
 
 
 # --- retry hints ----------------------------------------------------------

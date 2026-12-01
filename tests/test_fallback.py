@@ -8,7 +8,7 @@ from types import SimpleNamespace
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from providers.base import Reply, is_quota_exhausted, retry_after  # noqa: E402
+from providers.base import Reply, is_quota_exhausted, is_transient, retry_after  # noqa: E402
 from providers.fallback import FallbackProvider  # noqa: E402
 from providers.openai_compat import OpenAICompatProvider  # noqa: E402
 
@@ -578,9 +578,87 @@ def test_a_model_that_cannot_call_tools_is_skipped_for_the_session_with_a_clear_
         raise AssertionError("expected RuntimeError")
 
 
+def test_request_too_large_reads_the_numbers_and_falls_back_to_a_quarter_off():
+    from providers.base import request_too_large
+    msg = ("Error code: 413 - Request too large for model `openai/gpt-oss-120b` service tier `on_demand` on tokens "
+           "per minute (TPM): Limit 8000, Requested 10000, please reduce your message size")
+    assert abs(request_too_large(FakeErr(413, msg)) - 0.72) < 1e-9          # 0.9 * 8000 / 10000
+    assert request_too_large(FakeErr(413, "Limit 8,000, Requested 8,100")) < 0.9
+    assert request_too_large(FakeErr(413, "payload too large")) == 0.75
+    assert request_too_large(FakeErr(400, msg)) is None and request_too_large(FakeErr(429, msg)) is None
+    assert request_too_large(FakeErr(413, "Limit 8000, Requested 7000")) == 0.75       # numbers that make no sense
+
+
+class TokenLimited(Fake):
+    """Refuses any request over `cap` characters, as Groq does over its tokens-per-minute limit."""
+    def __init__(self, name, cap):
+        super().__init__(name)
+        self.cap, self.context_chars = cap, 40000
+
+    def generate(self, system, history, tools):
+        self.calls += 1
+        if len(system) + sum(len(m.get("text") or "") + len(m.get("result") or "") for m in history) > self.cap:
+            raise FakeErr(413, "Request too large ... tokens per minute (TPM): Limit 8000, Requested 12000")
+        return Reply(text="ok", provider=self.name)
+
+
+def big_history():
+    h = []
+    for n in range(8):
+        h += [{"role": "user", "text": f"q{n}"},
+              {"role": "assistant", "text": "", "tool_calls": [{"id": f"c{n}", "name": "read_file", "args": {}}], "raw": {}},
+              {"role": "tool", "id": f"c{n}", "name": "read_file", "result": "x" * 6000}]
+    return h + [{"role": "user", "text": "now"}]
+
+
+def test_a_413_lowers_the_providers_limit_and_asks_again_instead_of_failing():
+    p = TokenLimited("groq", cap=14000)
+    fb, log, sleeps, _ = make([p])
+    assert fb.generate("s", big_history(), []).text == "ok"
+    assert p.context_chars < 40000 and p.calls >= 2 and sleeps == []            # no waiting: it was not a retry
+    assert any("too large for it; lowering its limit" in line for line in log)
+    calls = p.calls
+    assert fb.generate("s", big_history(), []).text == "ok" and p.calls == calls + 1     # the lower limit is kept
+
+
+def test_a_413_that_cannot_be_helped_still_fails_after_a_few_tries():
+    p = TokenLimited("groq", cap=10)                                              # nothing fits, ever
+    fb, *_ = make([p])
+    try:
+        fb.generate("s", big_history(), [])
+    except RuntimeError as e:
+        assert "413" in str(e)
+    else:
+        raise AssertionError("expected an error")
+    assert p.calls <= 5 and p.context_chars >= 4000
+
+
+def test_a_413_on_one_provider_does_not_stop_the_chain():
+    a, b = TokenLimited("a", cap=10), Fake("b")
+    fb, *_ = make([a, b])
+    assert fb.generate("s", big_history(), []).provider == "b"
+
+
+def test_a_tool_call_the_server_could_not_read_is_retried_not_given_up_on():
+    msg = "Tool call validation failed: attempted to call tool 'commentary' which was not in request.tools"
+    for code in (400, None):                              # a plain 400, or an error that came inside a stream
+        a = Fake("a", [FakeErr(code, msg)])
+        fb, log, sleeps, _ = make([a])
+        assert fb.generate("s", [], []).provider == "a"       # second try works
+        assert a.calls == 2 and sleeps == [1.0] and any("retrying" in line for line in log)
+    a, b = Fake("a", [FakeErr(400, msg)]), Fake("b")
+    fb, *_ = make([a, b])
+    assert fb.generate("s", [], []).provider == "b"            # with another provider: straight to it
+    assert "a" not in fb._disabled                             # and the provider is not disabled
+    for text in ("Failed to call a function. Please adjust your prompt.", "tool_use_failed"):
+        assert is_transient(FakeErr(400, text))
+    assert not is_transient(FakeErr(400, "Invalid API key")) and not is_transient(FakeErr(401, "tool_use_failed"))
+
+
 if __name__ == "__main__":
     tests = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
     for t in tests:
         t()
         print(f"ok  {t.__name__}")
     print(f"{len(tests)} passed")
+

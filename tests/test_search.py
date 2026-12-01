@@ -277,6 +277,22 @@ def test_similar_files_matches_basename_case_insensitive_and_skips_dirs():
         ]
 
 
+def test_similar_files_respects_maximum_limit_and_order():
+    """Create more than SIMILAR_MAX matching files and ensure only the first three are returned."""
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        # create 5 files with the same basename in different directories
+        for rel in ["a/Target.py", "b/target.py", "c/TaRgeT.Py", "d/target.py", "e/target.py"]:
+            p = root / rel
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_text("x\n")
+        # The iterator yields files in a stable (alphabetical) order, so the first three should be:
+        expected = ["a/Target.py", "b/target.py", "c/TaRgeT.Py"]
+        assert search.similar_files(root, "target.py") == expected
+        # Ensure the limit is enforced even when many matches exist
+        assert len(search.similar_files(root, "target.py")) == 3
+
+
 # ===== tool wiring ===================================================================================
 
 def test_tools_are_registered_and_described():

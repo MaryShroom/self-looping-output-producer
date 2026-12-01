@@ -2,7 +2,8 @@
 
 Error handling per provider:
   - timeout:                       not retried (a repeat only starts the slow request over)
-  - transient (503, ...):          fail over at once if another provider is left;
+  - transient (503, ...), or a tool call the server could not read ("tool call validation failed"):
+                                   fail over at once if another provider is left;
                                    the last provider is retried with backoff
                                    (a failed provider is skipped for 60s, doubling
                                    on repeat failures, up to 10 min)
@@ -11,6 +12,8 @@ Error handling per provider:
   - daily quota used up (429 that says "per day"): skipped for an hour (SLOP_QUOTA_COOLDOWN), then
                                    tried again by itself; /providers retry <name> tries it sooner
   - misconfigured (401/403/404):   disabled for the rest of the session, fail over
+  - 413 (request too large):       its request limit is lowered for the session and the same provider is asked
+                                   again at once (up to 3 times); waiting could never help
   - 402 (needs credits):           skipped for the rest of the session
   - history it cannot continue:    Gemini rejecting another provider's tool calls (400
                                    "thought_signature"): skipped for the rest of the session
@@ -26,8 +29,8 @@ from . import context
 from .waiting import notice
 from .usage import Ledger
 from .base import (
-    Reply, _status, is_history_rejected, is_no_tool_support, is_payment_required, is_provider_fatal, is_quota_exhausted,
-    is_rate_limited, is_timeout, is_transient, retry_after,
+    Reply, _status, is_history_rejected, is_no_tool_support, is_payment_required, is_provider_fatal,
+    is_quota_exhausted, is_rate_limited, is_timeout, is_transient, request_too_large, retry_after,
 )
 
 WAIT_MAX = 60.0      # (a per-minute limit is back within a minute) wait this long at most for a rate-limited provider instead of giving up
@@ -167,6 +170,19 @@ class FallbackProvider:
         self._disabled[name] = reason
         return True
 
+    def _lower_limit(self, provider, system, view, tools, factor):
+        """The server said the request is too big (HTTP 413): lower this provider's request limit for the
+        rest of the session, so it fits, and say so. Returns the new limit, or None if it cannot go lower."""
+        size = len(system) + len(json.dumps(tools, default=str)) + context.total(view)
+        current = getattr(provider, "context_chars", None) or size
+        new = max(context.MIN_BUDGET, int(min(current, size) * factor))
+        if new >= current and getattr(provider, "context_chars", None):
+            return None
+        provider.context_chars = new
+        self._notify(f"  [{provider.name}: that request was too large for it; lowering its limit to "
+                     f"{new:,} characters for this session ({provider.name.upper()}_CONTEXT_CHARS makes it permanent)]")
+        return new
+
     def _announce_switch(self, provider) -> None:
         """Say "[switched to X]" once, when X is first heard from (for a streamed reply, that is before
         its text, so the note does not end up glued to the end of the answer)."""
@@ -263,7 +279,9 @@ class FallbackProvider:
             self.current = provider.name
             quota_hit = False
             view = self._fit(provider, system, history, tools)
-            for attempt in range(max_attempts):
+            attempt, resized = -1, 0
+            while attempt + 1 < max_attempts:
+                attempt += 1
                 shown = []
                 try:
                     if on_text is not None and getattr(provider, "streams", False):
@@ -279,6 +297,14 @@ class FallbackProvider:
                     if shown and getattr(on_text, "discard", None):
                         on_text.discard()
                     last_exc = exc
+                    factor = request_too_large(exc)
+                    if factor is not None and resized < 3:
+                        new_limit = self._lower_limit(provider, system, view, tools, factor)
+                        if new_limit:
+                            resized += 1
+                            attempt -= 1                      # asking again with a smaller request is not a retry
+                            view = self._fit(provider, system, history, tools)
+                            continue
                     self._errors[provider.name] = (self._clock(), _clean(f"{_short(exc, 10**6)}"))
                     if is_payment_required(exc):
                         self._disabled[provider.name] = "needs credits or a subscription"
