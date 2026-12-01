@@ -88,6 +88,7 @@ class FallbackProvider:
         self._told: set[str] = set()       # cooling down because the server said when to come back
         self._disabled: dict[str, str] = {}  # name -> reason (bad key/model)
         self._last_used: str | None = None
+        self._switch_told: str | None = None      # who "[switched to ...]" was already said for
         self.current: str | None = None      # who is being asked right now (for the wait line)
         self._trim_announced: dict[str, bool] = {}   # per provider: already told the user
         self._warned_small: set[str] = set()
@@ -165,6 +166,14 @@ class FallbackProvider:
             return False
         self._disabled[name] = reason
         return True
+
+    def _announce_switch(self, provider) -> None:
+        """Say "[switched to X]" once, when X is first heard from (for a streamed reply, that is before
+        its text, so the note does not end up glued to the end of the answer)."""
+        if self._last_used is not None and self._last_used != provider.name \
+                and self._switch_told != provider.name:
+            self._switch_told = provider.name
+            self._notify(f"  [switched to {provider.name}]")
 
     def _order(self) -> list:
         """Healthy providers first (in configured order), cooling-down ones last.
@@ -256,8 +265,12 @@ class FallbackProvider:
                 shown = []
                 try:
                     if on_text is not None and getattr(provider, "streams", False):
-                        reply = provider.generate(system, view, tools,
-                                                  on_text=lambda piece: (shown.append(1), on_text(piece)))
+                        def emit(piece, provider=provider, shown=shown):
+                            if not shown:
+                                self._announce_switch(provider)    # before the text, not after it
+                            shown.append(1)
+                            on_text(piece)
+                        reply = provider.generate(system, view, tools, on_text=emit)
                     else:
                         reply = provider.generate(system, view, tools)
                 except Exception as exc:
@@ -313,8 +326,8 @@ class FallbackProvider:
                     self._notify(f"  [{provider.name}] {_short(exc)} - retrying in {delay:g}s")
                     self._sleep(delay)
                     continue
-                if self._last_used is not None and self._last_used != provider.name:
-                    self._notify(f"  [switched to {provider.name}]")
+                self._announce_switch(provider)
+                self._switch_told = None
                 self._last_used = provider.name
                 self._down_until.pop(provider.name, None)
                 self._told.discard(provider.name)

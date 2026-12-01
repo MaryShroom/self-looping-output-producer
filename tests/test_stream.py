@@ -219,6 +219,19 @@ def test_a_failure_before_any_text_discards_nothing():
     assert sink.got == ["ok"] and sink.discarded == 0
 
 
+def test_switched_to_is_said_before_the_streamed_text_not_after():
+    events = []
+    fb = FallbackProvider([Streaming("a", ["a1"]), Streaming("b", ["x", "y"])],
+                          notify=lambda m: events.append("note:" + m.strip()), sleep=lambda s: None)
+    fb.generate("s", [], [], on_text=lambda p: events.append("text:" + p))
+    assert events == ["text:a1"]                                  # the first provider to answer: nothing to say
+    events.clear()
+    fb.providers[0].error = RuntimeError("503 down")              # now a fails before any text and b answers
+    fb.generate("s", [], [], on_text=lambda p: events.append("text:" + p))
+    assert [e for e in events if "switched" in e] == ["note:[switched to b]"]      # said once
+    assert events.index("note:[switched to b]") < events.index("text:x")
+
+
 def test_a_provider_that_cannot_stream_is_called_the_old_way():
     sink = Sink()
     r = chain(Plain("a", "all at once")).generate("s", [], [], on_text=sink)

@@ -235,7 +235,10 @@ def providers_test(chain, only=None) -> str:
                 verdict = "tool call: yes" if r["tool_call"] else "tool call: NO - " + r["detail"]
                 print(f"  {r['name']:<11} ok      {r['seconds']:>5.1f}s  {verdict}")
             else:
-                print(f"  {r['name']:<11} FAILED  {r['seconds']:>5.1f}s  {r['detail']}")
+                note = ""
+                if r.get("payment") and hasattr(chain, "skip") and chain.skip(r["name"], "needs credits or a subscription"):
+                    note = "\n              (left out for the rest of this session; add credits and restart to use it)"
+                print(f"  {r['name']:<11} FAILED  {r['seconds']:>5.1f}s  {r['detail']}{note}")
     except KeyboardInterrupt:
         print("  (interrupted)")
     return f"done: {reached} of {len(targets)} reached, {tool_ok} made the tool call."

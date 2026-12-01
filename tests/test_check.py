@@ -106,6 +106,17 @@ def test_providers_test_reports_every_provider():
     assert "done: 3 of 3 reached, 1 made the tool call." in out
 
 
+def test_a_provider_that_needs_credits_is_left_out_after_the_test():
+    broke = Fake("anthropic", "claude-haiku-5-5", error=Err(400, "Your credit balance is too low to access the Anthropic API"))
+    flaky = Fake("b", error=Err(503, "overloaded"))
+    chain, _ = chain_of(Fake("a"), broke, flaky)
+    out = run("/providers test", chain)
+    assert "left out for the rest of this session" in out and out.count("left out for the rest") == 1
+    listing = run("/providers", chain)
+    assert "needs credits" in listing and "anthropic" in listing
+    assert "ready" in listing                                   # the others are still in the chain
+
+
 def test_providers_test_can_target_one_provider_and_ignores_cooldowns():
     a, b = Fake("a"), Fake("b")
     chain, now = chain_of(a, b)
