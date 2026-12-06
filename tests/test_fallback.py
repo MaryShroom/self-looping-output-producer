@@ -670,13 +670,34 @@ def test_a_tool_call_the_server_could_not_read_is_retried_not_given_up_on():
         fb, log, sleeps, _ = make([a])
         assert fb.generate("s", [], []).provider == "a"       # second try works
         assert a.calls == 2 and sleeps == [1.0] and any("retrying" in line for line in log)
-    a, b = Fake("a", [FakeErr(400, msg)]), Fake("b")
+    a, b = Fake("a", [FakeErr(400, msg), FakeErr(400, msg)]), Fake("b")
     fb, *_ = make([a, b])
-    assert fb.generate("s", [], []).provider == "b"            # with another provider: straight to it
-    assert "a" not in fb._disabled                             # and the provider is not disabled
+    assert fb.generate("s", [], []).provider == "b"            # broken twice: on to the next provider
+    assert a.calls == 2 and "a" not in fb._disabled            # after one more try; the provider is not disabled
+    a, b = Fake("a", [FakeErr(400, msg)]), Fake("b")
+    fb, log, *_ = make([a, b])
+    assert fb.generate("s", [], []).provider == "a" and b.calls == 0     # one more try first: it worked
+    assert any("retrying" in line for line in log)
+    groq = "Failed to parse tool call arguments as JSON"
+    assert is_transient(FakeErr(None, groq)) and is_transient(FakeErr(400, groq))
     for text in ("Failed to call a function. Please adjust your prompt.", "tool_use_failed"):
         assert is_transient(FakeErr(400, text))
     assert not is_transient(FakeErr(400, "Invalid API key")) and not is_transient(FakeErr(401, "tool_use_failed"))
+
+
+def test_switching_to_a_very_small_model_says_so():
+    a, b = Fake("a", ["ok", FakeErr(503)]), Fake("b")
+    b.model = "qwen2.5:0.5b"
+    fb, log, *_ = make([a, b])
+    fb.generate("s", [], [])
+    fb.generate("s", [], [])
+    assert any("[switched to b]" in x and "very small model" in x for x in log), log
+    c, d = Fake("c", ["ok", FakeErr(503)]), Fake("d")
+    d.model = "llama-3.3-70b"
+    fb, log, *_ = make([c, d])
+    fb.generate("s", [], [])
+    fb.generate("s", [], [])
+    assert any("[switched to d]" in x for x in log) and not any("very small" in x for x in log), log
 
 
 if __name__ == "__main__":
