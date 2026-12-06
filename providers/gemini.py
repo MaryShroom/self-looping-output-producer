@@ -9,6 +9,7 @@ encodings are tried in turn and the one that works is remembered. If Gemini stil
 400 reaches FallbackProvider, which skips Gemini for the session as before.
 """
 import base64
+import itertools
 import os
 
 from google import genai
@@ -28,7 +29,9 @@ def placeholder_variants() -> list[bytes]:
 class GeminiProvider:
     name = "gemini"
 
-    def __init__(self, model: str | None = None, api_key: str | None = None, timeout: float = 30):
+    def __init__(self, model: str | None = None, api_key: str | None = None, timeout: float = 30,
+                 stream: bool = True):
+        self.streams = bool(stream)   # reply text is handed over as it arrives (when the caller wants that)
         self.model = model or os.environ.get("GEMINI_MODEL", "models/gemini-3.8-flash")
         # Fail after `timeout` seconds instead of hanging while Google is overloaded.
         opts = types.HttpOptions(timeout=int(timeout * 1000))  # SDK takes milliseconds
@@ -108,8 +111,8 @@ class GeminiProvider:
             self._variant = i
             return resp
 
-    def generate(self, system: str, history: list[dict], tools: list[dict]) -> Reply:
-        config = types.GenerateContentConfig(
+    def _config(self, system: str, tools: list[dict]):
+        return types.GenerateContentConfig(
             system_instruction=system,
             tools=[
                 types.Tool(
@@ -119,6 +122,65 @@ class GeminiProvider:
             # We run the tool loop ourselves instead of letting the SDK do it.
             automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True),
         )
+
+    @staticmethod
+    def _counts(meta):
+        """(tokens in, tokens out) from a usage record, or None. Thinking tokens are billed as output."""
+        if meta is None or not isinstance(getattr(meta, "prompt_token_count", None), int):
+            return None
+        out = (getattr(meta, "candidates_token_count", 0) or 0) + (getattr(meta, "thoughts_token_count", 0) or 0)
+        return (meta.prompt_token_count, int(out))
+
+    def _open_stream(self, history: list[dict], config):
+        """Start a streamed request and read its first piece. The request is only sent when the stream is
+        first read, so this is where a refused history shows up: the two placeholder encodings are tried
+        here just as _call tries them."""
+        last = len(self._variants) - 1
+        tries = range(self._variant, len(self._variants)) if self._foreign_calls(history) else [None]
+        for i in tries:
+            contents = self._to_contents(history) if i is None else self._to_contents(history, self._variants[i])
+            stream = iter(self.client.models.generate_content_stream(
+                model=self.model, contents=contents, config=config))
+            try:
+                first = [next(stream)]
+            except StopIteration:
+                first = []
+            except Exception as exc:
+                if i is not None and is_history_rejected(exc) and i < last:
+                    continue
+                raise
+            if i is not None:
+                self._variant = i
+            return itertools.chain(first, stream)
+
+    def _stream(self, system: str, history: list[dict], tools: list[dict], on_text) -> Reply:
+        """One streamed request. Text goes to on_text as it arrives. Every part is kept exactly as
+        received (not merged), because Gemini's thought signatures ride on individual parts and the
+        whole message is sent back unchanged next turn. A pause between pieces is what the timeout measures."""
+        parts, calls, counts, seen = [], [], None, False
+        for chunk in self._open_stream(history, self._config(system, tools)):
+            counts = self._counts(getattr(chunk, "usage_metadata", None)) or counts
+            candidates = getattr(chunk, "candidates", None) or []
+            if not candidates:
+                continue
+            seen = True
+            for p in getattr(getattr(candidates[0], "content", None), "parts", None) or []:
+                parts.append(p)
+                call = getattr(p, "function_call", None)
+                if call:
+                    calls.append(ToolCall(call.name, dict(call.args or {})))
+                elif p.text and not p.thought:
+                    on_text(p.text)
+        if not seen:
+            raise RuntimeError("The model returned no candidates (possibly blocked).")
+        text = "".join(p.text for p in parts if p.text and not p.thought and not getattr(p, "function_call", None))
+        return Reply(text=text, tool_calls=calls, provider=self.name, usage=counts,
+                     raw=types.Content(role="model", parts=parts))
+
+    def generate(self, system: str, history: list[dict], tools: list[dict], on_text=None) -> Reply:
+        if on_text is not None and self.streams:
+            return self._stream(system, history, tools, on_text)
+        config = self._config(system, tools)
         # API errors propagate; FallbackProvider classifies them by status code.
         resp = self._call(history, config)
         if not resp.candidates:
@@ -127,10 +189,5 @@ class GeminiProvider:
         parts = content.parts or []
         text = "".join(p.text for p in parts if p.text and not p.thought)
         calls = [ToolCall(fc.name, dict(fc.args or {})) for fc in (resp.function_calls or [])]
-        meta = getattr(resp, "usage_metadata", None)
-        counts = None
-        if meta is not None and isinstance(getattr(meta, "prompt_token_count", None), int):
-            # thinking tokens are billed as output
-            out = (getattr(meta, "candidates_token_count", 0) or 0) + (getattr(meta, "thoughts_token_count", 0) or 0)
-            counts = (meta.prompt_token_count, int(out))
+        counts = self._counts(getattr(resp, "usage_metadata", None))
         return Reply(text=text, tool_calls=calls, provider=self.name, raw=content, usage=counts)

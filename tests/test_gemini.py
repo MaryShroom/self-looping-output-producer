@@ -202,6 +202,118 @@ def test_other_errors_are_not_swallowed():
         raise AssertionError("expected RuntimeError")
 
 
+# --- streaming ---------------------------------------------------------------------------------------
+
+def chunk(*parts, usage=None):
+    return _Obj(candidates=[_Obj(content=Content("model", list(parts)))] if parts else [], usage_metadata=usage)
+
+
+def usage(i, o, thoughts=0):
+    return _Obj(prompt_token_count=i, candidates_token_count=o, thoughts_token_count=thoughts)
+
+
+class StreamServer:
+    """generate_content_stream: like the real SDK, nothing is sent (or refused) until the first read."""
+
+    def __init__(self, chunks, accept=None, fail_after=None):
+        self.chunks, self.accept, self.fail_after, self.sent = chunks, accept, fail_after, []
+
+    def generate_content_stream(self, model, contents, config):
+        self.sent.append(contents)
+
+        def run():
+            for c in contents:
+                calls = [p for p in c.parts if p.function_call]
+                if calls and c.role == "model" and calls[0].thought_signature not in (None, "real") \
+                        and calls[0].thought_signature != self.accept:
+                    raise SignatureError("400 INVALID_ARGUMENT. Function call is missing a thought_signature")
+                if calls and c.role == "model" and not calls[0].thought_signature:
+                    raise SignatureError("400 INVALID_ARGUMENT. Function call is missing a thought_signature")
+            for n, ch in enumerate(self.chunks):
+                if self.fail_after is not None and n == self.fail_after:
+                    raise TimeoutError("no data")
+                yield ch
+        return run()
+
+
+def streaming(chunks, **kw):
+    p = GeminiProvider(api_key="k")
+    p.client = _Obj(models=StreamServer(chunks, **kw))
+    return p
+
+
+def test_text_arrives_in_pieces_thoughts_stay_hidden_and_usage_comes_from_the_last_chunk():
+    sig = Part(text="", thought_signature="real")
+    chunks = [chunk(Part(text="thinking...", thought=True), usage=usage(10, 0)), chunk(Part(text="Hel")),
+              chunk(Part(text="lo"), usage=usage(900, 12, thoughts=30)), chunk(sig, usage=usage(900, 12, thoughts=30))]
+    got = []
+    r = streaming(chunks).generate("s", [{"role": "user", "text": "hi"}], [], on_text=got.append)
+    assert got == ["Hel", "lo"] and r.text == "Hello" and r.usage == (900, 42) and r.provider == "gemini"
+    assert r.raw.role == "model" and len(r.raw.parts) == 4 and r.raw.parts[-1] is sig       # parts kept as received
+
+
+def test_function_calls_are_collected_and_the_signature_part_is_kept_for_the_next_turn():
+    call = Part.from_function_call("read_file", {"path": "a.py"})
+    call.thought_signature = "real"
+    r = streaming([chunk(Part(text="Reading it. ")), chunk(call, usage=usage(500, 20))]).generate(
+        "s", [{"role": "user", "text": "hi"}], [], on_text=lambda t: None)
+    assert [(c.name, c.args) for c in r.tool_calls] == [("read_file", {"path": "a.py"})]
+    assert r.raw.parts[1] is call and r.raw.parts[1].thought_signature == "real" and r.text == "Reading it. "
+    again = streaming([chunk(Part(text="done"))])
+    history = [{"role": "user", "text": "hi"}, {"role": "assistant", "text": "", "tool_calls": [{"id": "x", "name": "read_file", "args": {}}], "raw": {"gemini": r.raw}},
+               {"role": "tool", "id": "x", "name": "read_file", "result": "R"}]
+    assert again.generate("s", history, [], on_text=lambda t: None).text == "done"
+    assert again.client.models.sent[0][1] is r.raw                              # Gemini's own message goes back unchanged
+
+
+def test_a_stream_with_no_candidates_is_an_error_and_a_broken_stream_reaches_the_caller():
+    try:
+        streaming([chunk(usage=usage(5, 0))]).generate("s", [{"role": "user", "text": "hi"}], [], on_text=lambda t: None)
+    except RuntimeError as e:
+        assert "no candidates" in str(e)
+    else:
+        raise AssertionError("expected an error")
+    got = []
+    try:
+        streaming([chunk(Part(text="a")), chunk(Part(text="b"))], fail_after=1).generate(
+            "s", [{"role": "user", "text": "hi"}], [], on_text=got.append)
+    except TimeoutError:
+        pass
+    else:
+        raise AssertionError("the error must reach the caller")
+    assert got == ["a"]
+
+
+def test_streaming_tries_the_second_placeholder_encoding_and_remembers_it():
+    wire = placeholder_variants()[1]
+    p = streaming([chunk(Part(text="ok"))], accept=wire)
+    got = []
+    assert p.generate("s", FOREIGN, [], on_text=got.append).text == "ok"
+    assert p._variant == 1 and len(p.client.models.sent) == 2 and got == ["ok"]
+
+
+def test_a_stream_that_is_refused_for_good_raises_and_nothing_is_shown():
+    p = streaming([chunk(Part(text="ok"))], accept=b"neither")
+    got = []
+    try:
+        p.generate("s", FOREIGN, [], on_text=got.append)
+    except SignatureError:
+        pass
+    else:
+        raise AssertionError("expected the refusal")
+    assert got == []
+
+
+def test_without_a_callback_or_with_streaming_off_the_plain_request_is_used():
+    plain = provider(None)
+    assert plain.streams and plain.generate("s", [{"role": "user", "text": "hi"}], []).text == "ok"
+    off = GeminiProvider(api_key="k", stream=False)
+    off.client = _Obj(models=Server(None))
+    assert not off.streams
+    got = []
+    assert off.generate("s", [{"role": "user", "text": "hi"}], [], on_text=got.append).text == "ok" and got == []
+
+
 if __name__ == "__main__":
     tests = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
     for t in tests:

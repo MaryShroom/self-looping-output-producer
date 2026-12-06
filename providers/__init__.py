@@ -161,7 +161,8 @@ def _build_one(name: str):
             from .gemini import GeminiProvider
         except ImportError as e:
             raise ConfigError(f"missing package ({e}); run pip install -r requirements.txt")
-        provider = GeminiProvider(model=_env("GEMINI_MODEL") or None, api_key=key, timeout=_timeout(name))
+        provider = GeminiProvider(model=_env("GEMINI_MODEL") or None, api_key=key, timeout=_timeout(name),
+                                  stream=_stream(name))
         provider.context_chars = _context_chars(name)
         provider.keep_results = _keep_results(name)
         return provider

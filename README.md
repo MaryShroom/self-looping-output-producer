@@ -219,7 +219,7 @@ When output is piped to a file, a plain line is printed every 15 seconds instead
 
 ## Replies as they are written
 
-Groq, OpenRouter, Cerebras, Ollama and the other OpenAI-compatible providers stream: the answer appears
+Gemini, Groq, OpenRouter, Cerebras, Ollama and the other providers stream: the answer appears
 while the model writes it, instead of after the whole thing. The `waiting for ... Ns` line shows until the
 first words arrive. Two consequences:
 
@@ -230,7 +230,7 @@ first words arrive. Two consequences:
   answer over. With only one provider left, the retry rules apply as usual.
 
 The reply line (`(groq, 4.2s, ...)`) comes after streamed text and before other text. Ctrl+C mid-answer ends the
-line and leaves the conversation as it was. Gemini does not stream yet; it answers all at once as before.
+line and leaves the conversation as it was.
 If a server refuses streaming (an HTTP 400 that mentions it), SLOP asks it plainly from then on.
 `<PROVIDER>_STREAM=off` (for example `OLLAMA_STREAM=off`) turns streaming off for one provider.
 

@@ -52,6 +52,7 @@
 - [x] "file not found" from `read_file`/`edit_file` names same-named files elsewhere in the project (ignored, denied and secret files never listed)
 - [x] Streamed replies for OpenAI-compatible providers: text shown as it arrives, timeout measured between pieces, a stream that fails half-way is dropped and the next provider starts over; `<PROVIDER>_STREAM=off`
 - [x] `SLOP_KEEP_RESULTS=N`: older long tool results become a one-line stub in the request (off by default; stored history unchanged)
+- [x] Gemini streams too (parts kept exactly as received so thought signatures survive; tested with a stand-in SDK only, so check it on the real one)
 - [x] Offline test suite (fake providers, fake bwrap, real-bwrap tests that skip when unavailable)
 
 ## Next
@@ -77,7 +78,6 @@
 - [ ] TUI / GUI (long commands and diffs do not fit a small terminal window)
 - [ ] Image support: a `view_image` tool for models with vision, and a clear message otherwise
 - [ ] Optional ripgrep acceleration for `grep` when `rg` is installed
-- [ ] Stream Gemini replies too (OpenAI-compatible providers stream already)
 - [ ] Automatically prune old saved sessions (keep-last-N setting)
 - [ ] `web_fetch` tool: read one web page as plain text, with approval; page text is data, never instructions
 - [ ] Subagents: a separate run with a fresh context for one sub-task (search the code, read a page) that
