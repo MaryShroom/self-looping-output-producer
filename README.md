@@ -247,6 +247,9 @@ The conversation is saved after every turn, so closing the terminal does not los
 python main.py --resume     start with the newest saved conversation
 ```
 
+After "too many tool steps" (15 per message), type `/continue` and the model carries on from where
+it stopped. It is sent as an ordinary message, so it is saved with the conversation.
+
 Files are in `~/.local/state/slop/sessions/<project>/` (or `$XDG_STATE_HOME`), one folder per project
 you launch from, readable only by you. They hold the conversation as plain text, including tool
 output the model saw; delete a file to forget it. Provider-private data is not saved, so Gemini sees

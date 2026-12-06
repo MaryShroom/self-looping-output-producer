@@ -53,6 +53,8 @@
 - [x] Streamed replies for OpenAI-compatible providers: text shown as it arrives, timeout measured between pieces, a stream that fails half-way is dropped and the next provider starts over; `<PROVIDER>_STREAM=off`
 - [x] `SLOP_KEEP_RESULTS=N`: older long tool results become a one-line stub in the request (off by default; stored history unchanged)
 - [x] Gemini streams too (parts kept exactly as received so thought signatures survive; tested with a stand-in SDK only, so check it on the real one)
+- [x] `/continue` after "too many tool steps": sends a fixed "carry on, do not repeat" message
+- [x] Code lives in `slop/` (`main.py`, `tests/` and the docs stay at the root)
 - [x] Offline test suite (fake providers, fake bwrap, real-bwrap tests that skip when unavailable)
 
 ## Next
@@ -66,7 +68,6 @@
 
 ## Later
 - [ ] Pass the user's git name/email into the sandbox (env only) so an approved `git commit` works there
-- [ ] A `/continue` shortcut after "too many tool steps" (typing `continue` works today)
 - [ ] Run a tool call the model wrote as text (`<function=...>`) through the normal approval flow, once SLOP is bigger
       (parked: a reply that only quotes such text must not run anything)
 - [ ] Native Anthropic Messages API adapter (Anthropic calls the OpenAI-compatible route a testing aid,

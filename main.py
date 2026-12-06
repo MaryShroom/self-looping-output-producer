@@ -64,7 +64,13 @@ def main() -> None:
             break
         if not user:
             continue
-        if user.startswith("/"):
+        if user.lower() == "/continue":
+            user = commands.continue_text(history)
+            if user is None:
+                print("nothing to continue yet.")
+                continue
+            print("(continuing)")
+        elif user.startswith("/"):
             print(commands.handle_slash(user, history, provider, session, settings) or "unknown command. Try /help")
             continue
         history.append({"role": "user", "text": user})

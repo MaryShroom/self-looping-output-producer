@@ -157,6 +157,13 @@ def test_the_model_cannot_reach_slash_commands():
     assert "auto_approve" not in {p for t in tools.TOOL_SPECS for p in t["parameters"]["properties"]}
 
 
+def test_continue_needs_a_conversation_and_is_listed_in_help():
+    assert commands.continue_text([]) is None
+    text = commands.continue_text([{"role": "user", "text": "hi"}])
+    assert text and "carry on" in text
+    assert "/continue" in commands.HELP
+
+
 if __name__ == "__main__":
     tests = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
     for t in tests:

@@ -34,6 +34,7 @@ HELP = (
     "  /clear              forget the conversation so far and start fresh (a saved copy stays)\n"
     "  /sessions           saved conversations for this project (/sessions delete <n> removes one)\n"
     "  /resume [n]         continue a saved conversation (default: the newest)\n"
+    "  /continue           tell the model to carry on where it stopped (after \"too many tool steps\")\n"
     "  /config             the project's .slop.toml settings in effect\n"
     "  /help               this text\n"
     "  exit                quit"
@@ -289,6 +290,15 @@ def resume(args, history, provider, session) -> str:
     history[:] = loaded
     session.id = ident
     return f"resumed {ident}: {len(history)} messages."
+
+
+CONTINUE_TEXT = ("Please carry on from where you stopped. Do not start over and do not repeat steps "
+                 "that are already done.")
+
+
+def continue_text(history) -> str | None:
+    """The message /continue sends, or None when there is nothing to continue yet."""
+    return CONTINUE_TEXT if history else None
 
 
 def handle_slash(line: str, history=None, provider=None, session=None, settings=None):
