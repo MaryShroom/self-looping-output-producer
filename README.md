@@ -121,7 +121,7 @@ touching secrets, piping to a shell, ...), still asks.
   pattern are still treated as ignored. Nothing runs `git`.
 - Tool arguments are type-checked; a wrong call gets a clear error the model can fix, and four
   failed calls in a row stop the turn.
-- A turn is limited to 15 tool round-trips.
+- A turn is limited to `MAX_STEPS` tool round-trips (default 15; change with `SLOP_MAX_STEPS`, a number from 1 to 50).
 - If a model sends back nothing at all (small local models sometimes do), SLOP says so and does not keep the
   empty answer in the conversation, so it cannot copy it next time.
 - Terminal escape sequences in model output or file contents are shown as text, never obeyed.
@@ -346,6 +346,7 @@ The three real-sandbox tests skip themselves when bubblewrap is not usable.
 | `SLOP_SANDBOX_RO`          | Extra read-only folders inside the sandbox                 |
 | `SLOP_ONLY_RELIABLE`       | `on` leaves models under 7B parameters out of the chain     |
 | `SLOP_SHOW_OUTPUT`         | `off` hides the `\|` result previews                       |
+| `SLOP_MAX_STEPS`           | max tool round-trips per user message (1-50, default 15)   |
 | `<PROVIDER>_CONTEXT_CHARS` | Request size limit in characters (`SLOP_CONTEXT_CHARS` for all) |
 | `<PROVIDER>_MAX_TOKENS`    | Cap on reply length (Ollama defaults to 4096)              |
 | `OLLAMA_WARMUP`            | `off` stops SLOP loading the local Ollama model at startup |

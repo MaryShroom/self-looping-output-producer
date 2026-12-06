@@ -1,4 +1,5 @@
 """The agent loop: model -> tools -> model ... until the model answers without a tool call."""
+import os
 import re
 import sys
 import time
@@ -8,8 +9,19 @@ from slop.providers import context, usage
 from slop.providers.waiting import Waiter
 from slop.tools import TOOL_SPECS, FailureStreak, format_preview, run_tool, visible_text
 
-MAX_STEPS = 15      # safety cap on tool round-trips per user message
-MAX_ARG_CHARS = 60  # long argument values (file contents) are shortened when printed
+
+def _max_steps() -> int:
+    """SLOP_MAX_STEPS: safety cap on tool round-trips per user message (1-50, default 15)."""
+    raw = os.environ.get("SLOP_MAX_STEPS", "15").strip()
+    try:
+        value = int(raw)
+    except (ValueError, TypeError):
+        return 15
+    return min(max(value, 1), 50)
+
+
+MAX_STEPS = _max_steps()   # safety cap on tool round-trips per user message
+MAX_ARG_CHARS = 60         # long argument values (file contents) are shortened when printed
 
 
 def _short_args(args) -> dict:

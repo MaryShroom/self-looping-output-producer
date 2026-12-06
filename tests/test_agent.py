@@ -48,6 +48,41 @@ def test_plain_answer_returns_immediately():
     assert any("hello" in line for line in out) and any("(fake," in line for line in out)
 
 
+def test_max_steps_read_from_env_with_default_and_limits():
+    import os
+    saved = os.environ.pop("SLOP_MAX_STEPS", None)
+    try:
+        import importlib
+        import slop.agent as A
+        importlib.reload(A)           # MAX_STEPS is read at import time
+        assert A.MAX_STEPS == 15        # default
+        os.environ["SLOP_MAX_STEPS"] = "7"
+        importlib.reload(A)
+        assert A.MAX_STEPS == 7
+        os.environ["SLOP_MAX_STEPS"] = "1"
+        importlib.reload(A)
+        assert A.MAX_STEPS == 1
+        os.environ["SLOP_MAX_STEPS"] = "50"
+        importlib.reload(A)
+        assert A.MAX_STEPS == 50
+        for bad in ("abc", ""):
+            os.environ["SLOP_MAX_STEPS"] = bad
+            importlib.reload(A)
+            assert A.MAX_STEPS == 15, bad   # not a number stays at default
+        for raw, expected in (("0", 1), ("-3", 1), ("51", 50)):   # out of range clamps
+            os.environ["SLOP_MAX_STEPS"] = raw
+            importlib.reload(A)
+            assert A.MAX_STEPS == expected, raw
+    finally:
+        import importlib
+        import slop.agent as A
+        if saved is None:
+            os.environ.pop("SLOP_MAX_STEPS", None)
+        else:
+            os.environ["SLOP_MAX_STEPS"] = saved
+        importlib.reload(A)
+
+
 def test_tool_call_then_answer_shows_args_and_result_preview():
     p = Scripted({"calls": [("list_files", {"path": "."})]}, {"text": "done"})
     history, out = run(p)

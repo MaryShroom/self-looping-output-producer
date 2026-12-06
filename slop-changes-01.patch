@@ -1,0 +1,99 @@
+diff --git a/README.md b/README.md
+index 04f11bd..265f264 100644
+--- a/README.md
++++ b/README.md
+@@ -121,7 +121,7 @@ touching secrets, piping to a shell, ...), still asks.
+   pattern are still treated as ignored. Nothing runs `git`.
+ - Tool arguments are type-checked; a wrong call gets a clear error the model can fix, and four
+   failed calls in a row stop the turn.
+-- A turn is limited to 15 tool round-trips.
++- A turn is limited to `MAX_STEPS` tool round-trips (default 15; change with `SLOP_MAX_STEPS`, a number from 1 to 50).
+ - If a model sends back nothing at all (small local models sometimes do), SLOP says so and does not keep the
+   empty answer in the conversation, so it cannot copy it next time.
+ - Terminal escape sequences in model output or file contents are shown as text, never obeyed.
+@@ -346,6 +346,7 @@ The three real-sandbox tests skip themselves when bubblewrap is not usable.
+ | `SLOP_SANDBOX_RO`          | Extra read-only folders inside the sandbox                 |
+ | `SLOP_ONLY_RELIABLE`       | `on` leaves models under 7B parameters out of the chain     |
+ | `SLOP_SHOW_OUTPUT`         | `off` hides the `\|` result previews                       |
++| `SLOP_MAX_STEPS`           | max tool round-trips per user message (1-50, default 15)   |
+ | `<PROVIDER>_CONTEXT_CHARS` | Request size limit in characters (`SLOP_CONTEXT_CHARS` for all) |
+ | `<PROVIDER>_MAX_TOKENS`    | Cap on reply length (Ollama defaults to 4096)              |
+ | `OLLAMA_WARMUP`            | `off` stops SLOP loading the local Ollama model at startup |
+diff --git a/slop/agent.py b/slop/agent.py
+index 4d2a79e..a5d0766 100644
+--- a/slop/agent.py
++++ b/slop/agent.py
+@@ -1,4 +1,5 @@
+ """The agent loop: model -> tools -> model ... until the model answers without a tool call."""
++import os
+ import re
+ import sys
+ import time
+@@ -8,8 +9,19 @@ from slop.providers import context, usage
+ from slop.providers.waiting import Waiter
+ from slop.tools import TOOL_SPECS, FailureStreak, format_preview, run_tool, visible_text
+ 
+-MAX_STEPS = 15      # safety cap on tool round-trips per user message
+-MAX_ARG_CHARS = 60  # long argument values (file contents) are shortened when printed
++
++def _max_steps() -> int:
++    """SLOP_MAX_STEPS: safety cap on tool round-trips per user message (1-50, default 15)."""
++    raw = os.environ.get("SLOP_MAX_STEPS", "15").strip()
++    try:
++        value = int(raw)
++    except (ValueError, TypeError):
++        return 15
++    return min(max(value, 1), 50)
++
++
++MAX_STEPS = _max_steps()   # safety cap on tool round-trips per user message
++MAX_ARG_CHARS = 60         # long argument values (file contents) are shortened when printed
+ 
+ 
+ def _short_args(args) -> dict:
+diff --git a/tests/test_agent.py b/tests/test_agent.py
+index 38009ae..eed6d52 100644
+--- a/tests/test_agent.py
++++ b/tests/test_agent.py
+@@ -48,6 +48,41 @@ def test_plain_answer_returns_immediately():
+     assert any("hello" in line for line in out) and any("(fake," in line for line in out)
+ 
+ 
++def test_max_steps_read_from_env_with_default_and_limits():
++    import os
++    saved = os.environ.pop("SLOP_MAX_STEPS", None)
++    try:
++        import importlib
++        import slop.agent as A
++        importlib.reload(A)           # MAX_STEPS is read at import time
++        assert A.MAX_STEPS == 15        # default
++        os.environ["SLOP_MAX_STEPS"] = "7"
++        importlib.reload(A)
++        assert A.MAX_STEPS == 7
++        os.environ["SLOP_MAX_STEPS"] = "1"
++        importlib.reload(A)
++        assert A.MAX_STEPS == 1
++        os.environ["SLOP_MAX_STEPS"] = "50"
++        importlib.reload(A)
++        assert A.MAX_STEPS == 50
++        for bad in ("abc", ""):
++            os.environ["SLOP_MAX_STEPS"] = bad
++            importlib.reload(A)
++            assert A.MAX_STEPS == 15, bad   # not a number stays at default
++        for raw, expected in (("0", 1), ("-3", 1), ("51", 50)):   # out of range clamps
++            os.environ["SLOP_MAX_STEPS"] = raw
++            importlib.reload(A)
++            assert A.MAX_STEPS == expected, raw
++    finally:
++        import importlib
++        import slop.agent as A
++        if saved is None:
++            os.environ.pop("SLOP_MAX_STEPS", None)
++        else:
++            os.environ["SLOP_MAX_STEPS"] = saved
++        importlib.reload(A)
++
++
+ def test_tool_call_then_answer_shows_args_and_result_preview():
+     p = Scripted({"calls": [("list_files", {"path": "."})]}, {"text": "done"})
+     history, out = run(p)
