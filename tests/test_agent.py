@@ -7,8 +7,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-import agent  # noqa: E402
-from providers.base import Reply, ToolCall  # noqa: E402
+from slop import agent  # noqa: E402
+from slop.providers.base import Reply, ToolCall  # noqa: E402
 
 
 class Scripted:
@@ -212,7 +212,7 @@ def test_ordinary_text_about_tools_is_not_mistaken_for_a_text_call():
 
 
 def test_reads_are_sized_for_the_answering_provider_and_reset_afterwards():
-    import tools
+    from slop import tools
     seen = []
 
     class Sized(Scripted):
@@ -232,7 +232,7 @@ BIG = "".join(f"line {i:04d} " + "x" * 40 + "\n" for i in range(1, 601))      # 
 
 def _with_file(text=BIG):
     import tempfile
-    import tools
+    from slop import tools
     d = tempfile.TemporaryDirectory()
     old = tools.ROOT
     tools.ROOT = Path(d.name).resolve()
@@ -247,7 +247,7 @@ def _with_file(text=BIG):
 
 
 def test_a_long_read_is_continued_for_a_model_with_room_to_spare():
-    import tools
+    from slop import tools
     d = _with_file()
     try:
         tools.read_chars = 20000
@@ -265,7 +265,7 @@ def test_a_long_read_is_continued_for_a_model_with_room_to_spare():
 
 
 def test_the_continuation_stops_when_the_room_is_used_and_says_where_to_go_on():
-    import tools
+    from slop import tools
     d = _with_file()
     try:
         tools.read_chars = 20000
@@ -281,7 +281,7 @@ def test_the_continuation_stops_when_the_room_is_used_and_says_where_to_go_on():
 
 
 def test_the_continuation_leaves_short_reads_ranges_and_errors_alone():
-    import tools
+    from slop import tools
     d = _with_file()
     try:
         tools.read_chars = 20000
@@ -297,7 +297,7 @@ def test_the_continuation_leaves_short_reads_ranges_and_errors_alone():
 
 
 def test_the_agent_gives_a_limited_model_the_joined_file_in_one_result():
-    import tools
+    from slop import tools
 
     class Roomy(Scripted):
         context_chars = 40000

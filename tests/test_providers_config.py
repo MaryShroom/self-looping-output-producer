@@ -9,8 +9,8 @@ from types import SimpleNamespace
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from providers import ConfigError, _max_tokens  # noqa: E402
-from providers.openai_compat import OpenAICompatProvider  # noqa: E402
+from slop.providers import ConfigError, _max_tokens  # noqa: E402
+from slop.providers.openai_compat import OpenAICompatProvider  # noqa: E402
 
 
 def _clear():
@@ -84,7 +84,7 @@ def test_cut_off_reply_is_marked():
 
 
 def test_ollama_key_is_optional_but_used_when_given():
-    import providers
+    from slop import providers
     os.environ.pop("OLLAMA_API_KEY", None)
     try:
         assert providers._api_key("ollama", None) == "ollama"                  # local: any value works

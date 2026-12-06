@@ -9,12 +9,12 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-import agent  # noqa: E402
-import providers  # noqa: E402
-import tools  # noqa: E402
-from providers.base import Reply  # noqa: E402
-from providers.fallback import FallbackProvider  # noqa: E402
-from providers.mock import MockProvider  # noqa: E402
+from slop import agent  # noqa: E402
+from slop import providers  # noqa: E402
+from slop import tools  # noqa: E402
+from slop.providers.base import Reply  # noqa: E402
+from slop.providers.fallback import FallbackProvider  # noqa: E402
+from slop.providers.mock import MockProvider  # noqa: E402
 
 
 class Project:
@@ -52,7 +52,7 @@ def test_mock_is_available_without_any_key():
 
 
 def test_the_mock_passes_the_providers_test():
-    from providers.check import probe
+    from slop.providers.check import probe
     r = probe(MockProvider())
     assert r["ok"] and r["tool_call"]
 
@@ -126,7 +126,7 @@ def test_fail_moves_on_to_the_next_provider():
 
 
 def test_slow_waits_then_answers_and_bad_numbers_are_safe():
-    import providers.mock as m
+    from slop.providers import mock as m
     slept = []
     old = m.time.sleep
     m.time.sleep = slept.append

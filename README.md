@@ -205,7 +205,7 @@ half-way (see "Replies as they are written"). Set `MOCK_CONTEXT_CHARS=12000` to 
 ## What the model is told about its surroundings
 
 Every request carries a short environment note: today's date with the weekday and your UTC offset, the
-*name* of the project folder, and the operating system (`prompt.py`). Without it models guess the date.
+*name* of the project folder, and the operating system (`slop/prompt.py`). Without it models guess the date.
 It is rebuilt for every request, so a session left open past midnight stays right. Left out on purpose:
 the clock time, the full path (it contains your user name) and anything from `.env`.
 
@@ -301,16 +301,19 @@ file asks again (`~/.config/slop/trusted.json`). Auto-approve is never a project
 
 ## Layout
 
-- `prompt.py` — the system prompt and its environment note
+`main.py` is the entry point (`python main.py`). Everything else is the `slop/` package:
+
 - `main.py` — startup, `.env` loading and the input loop
-- `commands.py` — slash commands you type (`/auto`, `/sandbox`, `/sessions`, `/resume`, `/help`, ...)
-- `config.py` — the per-project `.slop.toml` and its trust rule; `deny.py` — its deny list
-- `sessions.py` — saving and resuming conversations
-- `agent.py` — the agent loop (model -> tools -> model ...)
-- `tools.py` — tool implementations, schemas, argument checking, approval prompts
-- `search.py` — `grep` and `glob`; `gitignore.py` — the `.gitignore` reader they use
-- `shell.py` — the `bash` tool and the bubblewrap sandbox
-- `providers/` — Gemini and OpenAI-compatible adapters, the failover wrapper, `waiting.py` (the "waiting" line), `context.py` (fits history to each provider's limit) and `mock.py` (offline test model)
+- `slop/prompt.py` — the system prompt and its environment note
+- `slop/commands.py` — slash commands you type (`/auto`, `/sandbox`, `/sessions`, `/resume`, `/help`, ...)
+- `slop/config.py` — the per-project `.slop.toml` and its trust rule; `slop/deny.py` — its deny list
+- `slop/sessions.py` — saving and resuming conversations
+- `slop/agent.py` — the agent loop (model -> tools -> model ...)
+- `slop/tools.py` — tool implementations, schemas, argument checking, approval prompts
+- `slop/search.py` — `grep` and `glob`; `slop/gitignore.py` — the `.gitignore` reader they use
+- `slop/shell.py` — the `bash` tool and the bubblewrap sandbox
+- `slop/providers/` — Gemini and OpenAI-compatible adapters, the failover wrapper, `waiting.py` (the "waiting" line), `context.py` (fits history to each provider's limit) and `mock.py` (offline test model)
+- `tests/` — one `test_*.py` per area; docs: `README.md`, `MODELS.md`, `SANDBOX.md`, `TODO.md`
 
 ## Tests
 
@@ -327,7 +330,7 @@ The three real-sandbox tests skip themselves when bubblewrap is not usable.
 - `find where run_turn is defined`
 - `list all test files`
 - `read main.py and explain how failover works`
-- `add a docstring to agent.py` (shows a diff and asks first)
+- `add a docstring to slop/agent.py` (shows a diff and asks first)
 - `run the tests` (asks before running)
 
 ## Options worth knowing

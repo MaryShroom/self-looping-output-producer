@@ -58,10 +58,10 @@ def _install_stub():
 
 # Import the adapter against the stand-in, then put sys.modules back so other tests (and a real
 # SDK, if installed) are not affected.
-_NAMES = ("google", "google.genai", "google.genai.types", "providers.gemini")
+_NAMES = ("google", "google.genai", "google.genai.types", "slop.providers.gemini")
 _saved = {n: sys.modules.get(n) for n in _NAMES}
 _install_stub()
-from providers.gemini import GeminiProvider, PLACEHOLDER, placeholder_variants  # noqa: E402
+from slop.providers.gemini import GeminiProvider, PLACEHOLDER, placeholder_variants  # noqa: E402
 for _n, _m in _saved.items():
     if _m is None:
         sys.modules.pop(_n, None)
@@ -149,7 +149,7 @@ def test_if_neither_encoding_works_the_400_reaches_the_failover_logic():
     try:
         p.generate("s", FOREIGN, [])
     except Exception as e:
-        from providers.base import is_history_rejected
+        from slop.providers.base import is_history_rejected
         assert is_history_rejected(e)
     else:
         raise AssertionError("expected the 400 to be raised")

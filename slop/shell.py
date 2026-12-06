@@ -36,7 +36,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-import deny
+from slop import deny
 
 DEFAULT_TIMEOUT = 30
 MAX_TIMEOUT = 120

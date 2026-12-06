@@ -9,10 +9,10 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-import commands  # noqa: E402
-from providers.base import Reply, ToolCall  # noqa: E402
-from providers.check import probe  # noqa: E402
-from providers.fallback import FallbackProvider  # noqa: E402
+from slop import commands  # noqa: E402
+from slop.providers.base import Reply, ToolCall  # noqa: E402
+from slop.providers.check import probe  # noqa: E402
+from slop.providers.fallback import FallbackProvider  # noqa: E402
 
 
 class Err(Exception):

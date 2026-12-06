@@ -17,7 +17,7 @@ import os
 import time
 from pathlib import Path
 
-import gitignore
+from slop import gitignore
 
 MAX_PATTERNS = 100
 MAX_PATTERN_CHARS = 200

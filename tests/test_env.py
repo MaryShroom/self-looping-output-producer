@@ -55,7 +55,7 @@ def test_the_commented_example_from_env_example_now_loads():
         os.environ.pop("OLLAMA_CONTEXT_CHARS", None)
         try:
             main.load_env(path)
-            import providers
+            from slop import providers
             assert providers._context_chars("ollama") == 6000
         finally:
             os.environ.pop("OLLAMA_CONTEXT_CHARS", None)

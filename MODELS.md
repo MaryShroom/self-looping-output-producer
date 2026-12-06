@@ -50,7 +50,7 @@ read, list, search and edit tasks through the tools without needing its argument
 
 ## What one small task costs
 
-`explain what providers/fallback.py does` (a 322-line file), one provider at a time, tokens as `/usage` reported them:
+`explain what slop/providers/fallback.py does` (a 322-line file), one provider at a time, tokens as `/usage` reported them:
 
 | Provider   | Requests | Input / output tokens | Fixed prompt share | Notes |
 |------------|----------|-----------------------|--------------------|-------|
@@ -69,6 +69,6 @@ Free models and free tiers change often. Treat this table as a record of what ha
 
 ## Adding a result
 
-Run `/providers test`, then give the model a real task such as "read tools.py and explain it", "add a
-comment to agent.py" and "run the tests". Add a row with what happened, including the model id exactly
+Run `/providers test`, then give the model a real task such as "read slop/tools.py and explain it", "add a
+comment to slop/agent.py" and "run the tests". Add a row with what happened, including the model id exactly
 as you wrote it in `.env`.

@@ -27,7 +27,7 @@ import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
 
-import deny as deny_module
+from slop import deny as deny_module
 
 FILENAME = ".slop.toml"
 MAX_BYTES = 64_000

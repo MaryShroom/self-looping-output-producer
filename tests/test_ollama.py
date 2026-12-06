@@ -11,11 +11,11 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-import commands  # noqa: E402
-import providers as P  # noqa: E402
-from providers import ollama  # noqa: E402
-from providers.fallback import FallbackProvider  # noqa: E402
-from providers.ollama import OllamaState  # noqa: E402
+from slop import commands  # noqa: E402
+from slop import providers as P  # noqa: E402
+from slop.providers import ollama  # noqa: E402
+from slop.providers.fallback import FallbackProvider  # noqa: E402
+from slop.providers.ollama import OllamaState  # noqa: E402
 
 
 class Server:
@@ -244,7 +244,7 @@ def test_the_chain_warns_once_after_the_local_model_has_answered():
         local = OllamaState(srv.url, "m:1")
         a = Fake("ollama", local)
         a.context_chars, a.max_tokens = 40_000, 4096
-        a.generate = lambda *x: __import__("providers.base", fromlist=["Reply"]).Reply(text="hi", provider="ollama")
+        a.generate = lambda *x: __import__("slop.providers.base", fromlist=["Reply"]).Reply(text="hi", provider="ollama")
         log = []
         chain = FallbackProvider([a], notify=log.append)
         chain.generate("s", [], [])
@@ -263,7 +263,7 @@ def test_the_chain_warns_once_after_the_local_model_has_answered():
 
 def test_fits_tells_what_reaches_the_model_and_whether_ollamas_window_holds_it():
     import tempfile
-    import tools
+    from slop import tools
     srv = Server(["m:1"], window=4096)
     with tempfile.TemporaryDirectory() as d:
         old = tools.ROOT

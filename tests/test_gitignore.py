@@ -12,8 +12,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-import gitignore  # noqa: E402
-import search  # noqa: E402
+from slop import gitignore  # noqa: E402
+from slop import search  # noqa: E402
 
 HAVE_GIT = shutil.which("git") is not None
 
@@ -258,7 +258,7 @@ def test_rule_limit_and_parse_edge_cases():
 
 
 def test_the_tools_accept_include_ignored():
-    import tools
+    from slop import tools
     names = {s["name"]: s for s in tools.TOOL_SPECS}
     for tool in ("grep", "glob"):
         assert names[tool]["parameters"]["properties"]["include_ignored"]["type"] == "boolean"

@@ -12,11 +12,11 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-import config  # noqa: E402
-import deny  # noqa: E402
-import search  # noqa: E402
-import shell  # noqa: E402
-import tools  # noqa: E402
+from slop import config  # noqa: E402
+from slop import deny  # noqa: E402
+from slop import search  # noqa: E402
+from slop import shell  # noqa: E402
+from slop import tools  # noqa: E402
 
 FILES = {
     "README.md": "readme needle", "super_secret.txt": "do not open needle", "app/main.py": "needle",

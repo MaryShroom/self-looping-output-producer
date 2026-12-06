@@ -9,9 +9,9 @@ import sys
 import unicodedata
 from pathlib import Path
 
-import deny
-import search
-import shell
+from slop import deny
+from slop import search
+from slop import shell
 
 ROOT = Path.cwd().resolve()  # the agent only touches files under where you launch it
 MAX_CHARS = 20_000          # most text a single read_file call returns

@@ -19,8 +19,8 @@ import re
 import time
 from pathlib import Path
 
-import deny
-import gitignore
+from slop import deny
+from slop import gitignore
 
 SKIP_DIRS = {
     ".git", ".venv", "venv", "node_modules", "__pycache__",

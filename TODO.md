@@ -1,7 +1,7 @@
 # TODO
 
 ## Done
-- [x] Chat loop with tool calls (`agent.py`), 15-step cap, stops after repeated tool failures
+- [x] Chat loop with tool calls (`slop/agent.py`), 15-step cap, stops after repeated tool failures
 - [x] Multi-provider failover: Gemini, Groq, Cerebras, OpenRouter, Ollama
   - [x] Retry and backoff on transient errors (503, 429, timeouts), request timeouts
   - [x] Fast failover when another provider exists; escalating cooldown for flaky ones

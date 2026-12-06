@@ -11,9 +11,9 @@ from types import SimpleNamespace
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-import providers  # noqa: E402
-from providers import models  # noqa: E402
-from providers.base import describe_error, is_payment_required  # noqa: E402
+from slop import providers  # noqa: E402
+from slop.providers import models  # noqa: E402
+from slop.providers.base import describe_error, is_payment_required  # noqa: E402
 
 
 class Err(Exception):

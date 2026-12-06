@@ -11,7 +11,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-import prompt  # noqa: E402
+from slop import prompt  # noqa: E402
 
 
 def at(y, m, d, hh=12, mm=0, offset=8.0):

@@ -10,7 +10,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-import tools  # noqa: E402
+from slop import tools  # noqa: E402
 
 
 class _FakeTTY(io.StringIO):

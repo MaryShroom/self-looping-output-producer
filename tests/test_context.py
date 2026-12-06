@@ -11,11 +11,11 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-import commands  # noqa: E402
-import providers  # noqa: E402
-from providers import context  # noqa: E402
-from providers.base import Reply  # noqa: E402
-from providers.fallback import FallbackProvider  # noqa: E402
+from slop import commands  # noqa: E402
+from slop import providers  # noqa: E402
+from slop.providers import context  # noqa: E402
+from slop.providers.base import Reply  # noqa: E402
+from slop.providers.fallback import FallbackProvider  # noqa: E402
 
 
 def turn(n, result_chars=3000, question=None):
@@ -429,7 +429,7 @@ def test_read_cap_follows_the_request_limit():
 
 def test_a_long_file_is_read_in_pieces_that_fit_with_an_exact_next_offset():
     import tempfile
-    import tools
+    from slop import tools
     with tempfile.TemporaryDirectory() as d:
         tools.ROOT = Path(d).resolve()
         (tools.ROOT / "big.py").write_text("".join(f"line {i:04d} " + "x" * 40 + "\n" for i in range(1, 400)))

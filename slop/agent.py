@@ -3,10 +3,10 @@ import re
 import sys
 import time
 
-import tools
-from providers import context, usage
-from providers.waiting import Waiter
-from tools import TOOL_SPECS, FailureStreak, format_preview, run_tool, visible_text
+from slop import tools
+from slop.providers import context, usage
+from slop.providers.waiting import Waiter
+from slop.tools import TOOL_SPECS, FailureStreak, format_preview, run_tool, visible_text
 
 MAX_STEPS = 15      # safety cap on tool round-trips per user message
 MAX_ARG_CHARS = 60  # long argument values (file contents) are shortened when printed

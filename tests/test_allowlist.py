@@ -11,8 +11,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-import config  # noqa: E402
-import shell  # noqa: E402
+from slop import config  # noqa: E402
+from slop import shell  # noqa: E402
 
 SANDBOXED = "sandbox: bwrap, network off"
 

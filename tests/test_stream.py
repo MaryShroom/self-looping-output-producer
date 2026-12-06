@@ -11,11 +11,11 @@ from types import SimpleNamespace as NS
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-import agent  # noqa: E402
-from providers.base import Reply  # noqa: E402
-from providers.fallback import FallbackProvider  # noqa: E402
-from providers.openai_compat import OpenAICompatProvider  # noqa: E402
-from providers.waiting import Waiter  # noqa: E402
+from slop import agent  # noqa: E402
+from slop.providers.base import Reply  # noqa: E402
+from slop.providers.fallback import FallbackProvider  # noqa: E402
+from slop.providers.openai_compat import OpenAICompatProvider  # noqa: E402
+from slop.providers.waiting import Waiter  # noqa: E402
 
 
 def chunk(content=None, calls=None, finish=None, usage=None, choices=True):
@@ -332,7 +332,7 @@ def test_ctrl_c_mid_stream_ends_the_line_and_forgets_the_message():
 
 
 def test_the_mock_provider_streams_and_can_fail_half_way():
-    from providers.mock import MockProvider
+    from slop.providers.mock import MockProvider
     mock = MockProvider()
     sink = Sink()
     r = mock.generate("s", [{"role": "user", "text": "stream 0"}], [], on_text=sink)

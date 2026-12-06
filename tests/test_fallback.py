@@ -8,9 +8,9 @@ from types import SimpleNamespace
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from providers.base import Reply, is_quota_exhausted, is_transient, retry_after  # noqa: E402
-from providers.fallback import FallbackProvider  # noqa: E402
-from providers.openai_compat import OpenAICompatProvider  # noqa: E402
+from slop.providers.base import Reply, is_quota_exhausted, is_transient, retry_after  # noqa: E402
+from slop.providers.fallback import FallbackProvider  # noqa: E402
+from slop.providers.openai_compat import OpenAICompatProvider  # noqa: E402
 
 
 class FakeErr(Exception):
@@ -282,7 +282,7 @@ def test_the_quota_cooldown_is_adjustable_and_bounded():
     fb.generate("s", [], [])
     assert any("about 30 minutes" in line for line in log)
     import os
-    import providers as P
+    from slop import providers as P
     old = os.environ.get("SLOP_QUOTA_COOLDOWN")
     try:
         for raw, expected in (("", 3600.0), ("junk", 3600.0), ("5", 60.0), ("900", 900.0), ("999999", 86400.0)):
@@ -497,7 +497,7 @@ def test_a_timeout_with_another_provider_left_fails_over_at_once():
 
 def test_timeouts_are_adjustable_and_local_models_get_longer():
     import os
-    import providers as P
+    from slop import providers as P
     saved = {k: os.environ.pop(k, None) for k in ("OLLAMA_TIMEOUT", "SLOP_TIMEOUT", "GROQ_TIMEOUT")}
     try:
         assert P._timeout("ollama") == 300.0 and P._timeout("groq") == 30.0
@@ -551,7 +551,7 @@ def test_a_per_minute_limit_that_frees_up_within_a_minute_is_waited_out():
 
 def test_the_number_of_retries_is_adjustable():
     import os
-    import providers as P
+    from slop import providers as P
     old = os.environ.pop("SLOP_RETRIES", None)
     try:
         assert P._retries() == 3
@@ -575,7 +575,7 @@ NO_TOOLS = "Error code: 400 - registry.ollama.ai/library/starcoder2:15b does not
 
 
 def test_a_model_that_cannot_call_tools_is_skipped_for_the_session_with_a_clear_reason():
-    from providers.base import is_no_tool_support
+    from slop.providers.base import is_no_tool_support
     assert is_no_tool_support(FakeErr(400, NO_TOOLS))
     assert not is_no_tool_support(FakeErr(500, NO_TOOLS)) and not is_no_tool_support(FakeErr(400, "bad json"))
     a, b = Fake("ollama", [FakeErr(400, NO_TOOLS)]), Fake("groq")
@@ -603,7 +603,7 @@ def test_a_model_that_cannot_call_tools_is_skipped_for_the_session_with_a_clear_
 
 
 def test_request_too_large_reads_the_numbers_and_falls_back_to_a_quarter_off():
-    from providers.base import request_too_large
+    from slop.providers.base import request_too_large
     msg = ("Error code: 413 - Request too large for model `openai/gpt-oss-120b` service tier `on_demand` on tokens "
            "per minute (TPM): Limit 8000, Requested 10000, please reduce your message size")
     assert abs(request_too_large(FakeErr(413, msg)) - 0.72) < 1e-9          # 0.9 * 8000 / 10000

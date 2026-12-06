@@ -9,8 +9,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-import config  # noqa: E402
-import shell  # noqa: E402
+from slop import config  # noqa: E402
+from slop import shell  # noqa: E402
 
 
 class Sandbox:
@@ -99,7 +99,7 @@ def test_unsafe_or_relative_paths_are_refused():
 def test_auto_approve_is_never_a_project_setting():
     r = config.parse('auto_approve_shell = true\n')
     assert any("never a project setting" in n for n in r.notes)
-    import tools
+    from slop import tools
     assert tools.auto_approve is False and shell.auto_approve is False
 
 

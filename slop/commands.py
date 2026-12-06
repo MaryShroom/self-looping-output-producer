@@ -5,14 +5,14 @@ Auto-approve is deliberately only a runtime switch. It is not read from .env, be
 .env from the project folder, and a project you just cloned must not be able to turn off your
 approval prompts.
 """
-import config
-import sessions
-import shell
-import tools
-from providers import context, models, ollama
-from providers import usage as usage_mod
-from providers.base import retry_after
-from providers.check import probe
+from slop import config
+from slop import sessions
+from slop import shell
+from slop import tools
+from slop.providers import context, models, ollama
+from slop.providers import usage as usage_mod
+from slop.providers.base import retry_after
+from slop.providers.check import probe
 
 ask = input  # replaceable in tests
 

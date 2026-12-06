@@ -10,8 +10,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-import commands  # noqa: E402
-import sessions  # noqa: E402
+from slop import commands  # noqa: E402
+from slop import sessions  # noqa: E402
 
 HIST = [
     {"role": "user", "text": "read main.py please"},

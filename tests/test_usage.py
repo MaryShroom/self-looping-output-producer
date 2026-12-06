@@ -8,12 +8,12 @@ from types import SimpleNamespace
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-import agent  # noqa: E402
-import commands  # noqa: E402
-from providers import usage  # noqa: E402
-from providers.base import Reply, ToolCall  # noqa: E402
-from providers.fallback import FallbackProvider  # noqa: E402
-from providers.openai_compat import OpenAICompatProvider  # noqa: E402
+from slop import agent  # noqa: E402
+from slop import commands  # noqa: E402
+from slop.providers import usage  # noqa: E402
+from slop.providers.base import Reply, ToolCall  # noqa: E402
+from slop.providers.fallback import FallbackProvider  # noqa: E402
+from slop.providers.openai_compat import OpenAICompatProvider  # noqa: E402
 
 GROQ = {"x-ratelimit-limit-requests": "14400", "x-ratelimit-limit-tokens": "6000",
         "x-ratelimit-remaining-requests": "14370", "x-ratelimit-remaining-tokens": "5994",

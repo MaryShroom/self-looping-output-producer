@@ -3,15 +3,15 @@ import os
 import re
 import time
 import sys
-import commands
-import config
-import prompt
-import sessions
-import shell
+from slop import commands
+from slop import config
+from slop import prompt
+from slop import sessions
+from slop import shell
 from pathlib import Path
 
-from providers import build_provider, warm_up
-from agent import run_turn
+from slop.providers import build_provider, warm_up
+from slop.agent import run_turn
 
 
 def env_value(raw: str) -> str:
