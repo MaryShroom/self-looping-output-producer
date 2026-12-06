@@ -1,7 +1,9 @@
 """Try providers in order; retry transient errors, then fail over to the next.
 
 Error handling per provider:
-  - timeout:                       not retried (a repeat only starts the slow request over)
+  - timeout:                       local Ollama: not retried (a repeat only starts the slow request over);
+                                   an online provider that is the last one left: retried once (overload often
+                                   clears at once); with another provider left: fail over
   - transient (503, ...), or a tool call the server could not read ("tool call validation failed"):
                                    fail over at once if another provider is left;
                                    the last provider is retried with backoff
@@ -279,7 +281,7 @@ class FallbackProvider:
             self.current = provider.name
             quota_hit = False
             view = self._fit(provider, system, history, tools)
-            attempt, resized = -1, 0
+            attempt, resized, timed_out = -1, 0, False
             while attempt + 1 < max_attempts:
                 attempt += 1
                 shown = []
@@ -348,8 +350,13 @@ class FallbackProvider:
                     if not is_transient(exc):
                         break  # e.g. 400: retrying is pointless, another provider may cope
                     # A rate limit will not clear in a few seconds: switch right away.
-                    if is_rate_limited(exc) or is_timeout(exc) or attempt == max_attempts - 1:
+                    if is_rate_limited(exc) or attempt == max_attempts - 1:
                         break
+                    if is_timeout(exc):
+                        # Local model: a repeat only starts the slow request over. Online: once is worth it.
+                        if getattr(provider, "local", None) is not None or timed_out:
+                            break
+                        timed_out = True
                     delay = self.base_delay * 2**attempt
                     self._notify(f"  [{provider.name}] {_short(exc)} - retrying in {delay:g}s")
                     self._sleep(delay)

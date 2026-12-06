@@ -224,7 +224,9 @@ while the model writes it, instead of after the whole thing. The `waiting for ..
 first words arrive. Two consequences:
 
 - The timeout (`<PROVIDER>_TIMEOUT`) now measures the pause *between pieces*, not the whole reply. A slow
-  local model that keeps writing no longer times out; one that goes silent still does.
+  local model that keeps writing no longer times out; one that goes silent still does. A timeout is retried once for an
+  online provider that is the last one left (overload often clears at once), never for a local Ollama model, where a repeat
+  would only start the slow request over.
 - If a provider fails part-way through an answer, SLOP shows `[the partial reply above is dropped; it will be
   written again]`, discards that text (it is never stored in the conversation) and the next provider starts the
   answer over. With only one provider left, the retry rules apply as usual.

@@ -456,11 +456,13 @@ def test_why_keeps_the_full_sanitized_error_until_the_provider_works_again():
     assert fb.last_error("a") is None
 
 
-def test_a_timeout_is_not_retried_because_that_only_restarts_the_slow_request():
-    class APITimeoutError(Exception):
-        pass
+class APITimeoutError(Exception):
+    pass
 
-    a = Fake("a", [APITimeoutError("Request timed out.")] * 3)
+
+def test_a_local_models_timeout_is_not_retried_because_that_only_restarts_the_slow_request():
+    a = Fake("ollama", [APITimeoutError("Request timed out.")] * 3)
+    a.local = object()                                   # what marks a provider as a local Ollama
     fb, log, sleeps, now = make([a])
     try:
         fb.generate("s", [], [])
@@ -469,6 +471,28 @@ def test_a_timeout_is_not_retried_because_that_only_restarts_the_slow_request():
     else:
         raise AssertionError("expected RuntimeError")
     assert a.calls == 1 and sleeps == []
+
+
+def test_the_last_online_provider_gets_one_more_try_after_a_timeout():
+    a = Fake("gemini", [APITimeoutError("The read operation timed out")])
+    fb, log, sleeps, now = make([a])
+    assert fb.generate("s", [], []).provider == "gemini"          # the second try works
+    assert a.calls == 2 and sleeps == [1.0] and any("retrying in 1s" in line for line in log)
+    a = Fake("gemini", [APITimeoutError("The read operation timed out")] * 3)
+    fb, log, sleeps, now = make([a])
+    try:
+        fb.generate("s", [], [])
+    except RuntimeError:
+        pass
+    else:
+        raise AssertionError("expected RuntimeError")
+    assert a.calls == 2                                           # once more, not three times
+
+
+def test_a_timeout_with_another_provider_left_fails_over_at_once():
+    a, b = Fake("gemini", [APITimeoutError("The read operation timed out")]), Fake("b")
+    fb, log, sleeps, now = make([a, b])
+    assert fb.generate("s", [], []).provider == "b" and a.calls == 1 and sleeps == []
 
 
 def test_timeouts_are_adjustable_and_local_models_get_longer():
