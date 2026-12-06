@@ -48,6 +48,25 @@ def test_plain_answer_returns_immediately():
     assert any("hello" in line for line in out) and any("(fake," in line for line in out)
 
 
+def test_max_steps_setting_is_read_when_the_turn_starts():
+    import os
+    saved = os.environ.pop("SLOP_MAX_STEPS", None)
+    try:
+        assert agent.max_steps() == agent.MAX_STEPS == 15
+        for raw, expected in (("7", 7), ("1", 1), ("50", 50), ("0", 1), ("-3", 1), ("51", 50),
+                              ("abc", 15), ("", 15), (" 9 ", 9)):
+            os.environ["SLOP_MAX_STEPS"] = raw
+            assert agent.max_steps() == expected, raw
+        os.environ["SLOP_MAX_STEPS"] = "3"          # set after import, as main() does with .env
+        p = Scripted(*[{"calls": [("list_files", {"path": "."})]}] * 10)
+        history, out = run(p)
+        assert p.calls == 3 and any("too many tool steps (3)" in line for line in out)
+    finally:
+        os.environ.pop("SLOP_MAX_STEPS", None)
+        if saved is not None:
+            os.environ["SLOP_MAX_STEPS"] = saved
+
+
 def test_tool_call_then_answer_shows_args_and_result_preview():
     p = Scripted({"calls": [("list_files", {"path": "."})]}, {"text": "done"})
     history, out = run(p)

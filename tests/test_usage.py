@@ -109,17 +109,27 @@ def test_the_report_adds_up_what_each_provider_used_and_what_is_left():
     assert "tokens: 5,994 of 6,000 left" in out
     assert "the Gemini API does not say how much quota is left" in out
     assert "extra line" in out                                          # ollama's extra lines are shown when no limits
-    # smallest request = the fixed part; only gemini has more than one request: 3,000 x2 = 6,000 of its 7,000
-    assert "at least: gemini 3,000 tokens" in out and "groq 1,000 tokens" not in out and "roughly 85%" in out
+    # the smallest request of the session (groq's 1,000) stands for the fixed part: 1,000 x 3 requests of 8,000 in
+    assert "at most about 1,000 tokens" in out and "roughly 37%" in out
     assert usage.Ledger().report() == "No requests yet this session."
 
 
 def test_one_request_gives_no_fixed_prompt_share():
     led = usage.Ledger(lambda: 0.0)
     led.record("groq", Reply(text="a", usage=(806, 750)), 900)
-    assert "roughly" not in led.report() and "at least" not in led.report()
+    assert "roughly" not in led.report() and "at most" not in led.report()
     led.record("groq", Reply(text="a", usage=(1600, 20)), 900)
-    assert "at least: groq 806 tokens" in led.report() and "roughly 66%" in led.report()
+    assert "at most about 806 tokens" in led.report() and "roughly 66%" in led.report()
+
+
+def test_a_provider_that_joins_mid_task_does_not_inflate_the_fixed_share():
+    led = usage.Ledger(lambda: 0.0)
+    for tokens_in in (1165, 3255, 5043, 14332, 30000):
+        led.record("gemini", Reply(text="a", usage=(tokens_in, 100)), 900)
+    for tokens_in in (30832, 31290, 34000):       # openrouter's first request already carried the history
+        led.record("openrouter", Reply(text="a", usage=(tokens_in, 100)), 900)
+    out = led.report()
+    assert "at most about 1,165 tokens" in out and "roughly 6%" in out, out
 
 
 def test_the_chain_records_every_answered_request():
