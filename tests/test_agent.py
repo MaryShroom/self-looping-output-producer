@@ -48,39 +48,23 @@ def test_plain_answer_returns_immediately():
     assert any("hello" in line for line in out) and any("(fake," in line for line in out)
 
 
-def test_max_steps_read_from_env_with_default_and_limits():
+def test_max_steps_setting_is_read_when_the_turn_starts():
     import os
     saved = os.environ.pop("SLOP_MAX_STEPS", None)
     try:
-        import importlib
-        import slop.agent as A
-        importlib.reload(A)           # MAX_STEPS is read at import time
-        assert A.MAX_STEPS == 15        # default
-        os.environ["SLOP_MAX_STEPS"] = "7"
-        importlib.reload(A)
-        assert A.MAX_STEPS == 7
-        os.environ["SLOP_MAX_STEPS"] = "1"
-        importlib.reload(A)
-        assert A.MAX_STEPS == 1
-        os.environ["SLOP_MAX_STEPS"] = "50"
-        importlib.reload(A)
-        assert A.MAX_STEPS == 50
-        for bad in ("abc", ""):
-            os.environ["SLOP_MAX_STEPS"] = bad
-            importlib.reload(A)
-            assert A.MAX_STEPS == 15, bad   # not a number stays at default
-        for raw, expected in (("0", 1), ("-3", 1), ("51", 50)):   # out of range clamps
+        assert agent.max_steps() == agent.MAX_STEPS == 15
+        for raw, expected in (("7", 7), ("1", 1), ("50", 50), ("0", 1), ("-3", 1), ("51", 50),
+                              ("abc", 15), ("", 15), (" 9 ", 9)):
             os.environ["SLOP_MAX_STEPS"] = raw
-            importlib.reload(A)
-            assert A.MAX_STEPS == expected, raw
+            assert agent.max_steps() == expected, raw
+        os.environ["SLOP_MAX_STEPS"] = "3"          # set after import, as main() does with .env
+        p = Scripted(*[{"calls": [("list_files", {"path": "."})]}] * 10)
+        history, out = run(p)
+        assert p.calls == 3 and any("too many tool steps (3)" in line for line in out)
     finally:
-        import importlib
-        import slop.agent as A
-        if saved is None:
-            os.environ.pop("SLOP_MAX_STEPS", None)
-        else:
+        os.environ.pop("SLOP_MAX_STEPS", None)
+        if saved is not None:
             os.environ["SLOP_MAX_STEPS"] = saved
-        importlib.reload(A)
 
 
 def test_tool_call_then_answer_shows_args_and_result_preview():

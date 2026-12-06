@@ -116,17 +116,14 @@ class Ledger:
         if len(self.rows) > 1 and counted:
             lines.append(f"  {'all':<11} {sum(r['calls'] for r in self.rows.values()):>3} requests   "
                          f"{tokens(total_in):>10} in   {tokens(total_out):>9} out")
-        many = {n: r for n, r in self.rows.items() if r["counted"] >= 2}
-        seen_in = sum(r["in"] for r in many.values())
-        if many and seen_in:
-            # The smallest request a provider saw is almost only the fixed part (system prompt + tool list),
-            # counted in that provider's own tokens. A provider with one request has no "smallest", so it is left out.
-            fixed = {n: r["min_in"] for n, r in many.items()}
-            spent = sum(r["counted"] * r["min_in"] for r in many.values())
-            share = min(100, int(100 * spent / seen_in))
-            each = ", ".join(f"{n} {tokens(v)}" for n, v in fixed.items())
-            lines.append(f"The system prompt and tool list go out with every request (at least: {each} tokens), "
-                         f"roughly {share}% of the input above.")
+        if counted >= 2 and total_in:
+            # The smallest request of the whole session is almost only the fixed part (system prompt + tool
+            # list). A provider that joined mid-task (after a failover) has a first request full of history,
+            # so its own smallest request says nothing about the fixed part. Tokenizers differ a little: "about".
+            smallest = min(r["min_in"] for r in self.rows.values() if r["counted"])
+            share = min(100, int(100 * smallest * counted / total_in))
+            lines.append(f"The system prompt and tool list go out with every request (at most about {tokens(smallest)} "
+                         f"tokens: the smallest request this session), roughly {share}% of the input above.")
         lines.append("What is left at the provider:")
         now = self._clock()
         for name, r in self.rows.items():

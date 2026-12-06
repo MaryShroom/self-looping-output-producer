@@ -10,18 +10,18 @@ from slop.providers.waiting import Waiter
 from slop.tools import TOOL_SPECS, FailureStreak, format_preview, run_tool, visible_text
 
 
-def _max_steps() -> int:
-    """SLOP_MAX_STEPS: safety cap on tool round-trips per user message (1-50, default 15)."""
-    raw = os.environ.get("SLOP_MAX_STEPS", "15").strip()
+MAX_STEPS = 15      # default cap on tool round-trips per user message (SLOP_MAX_STEPS changes it)
+MAX_ARG_CHARS = 60  # long argument values (file contents) are shortened when printed
+
+
+def max_steps() -> int:
+    """SLOP_MAX_STEPS (1-50), read when a turn starts so a value in .env counts too (.env is loaded
+    after this module is imported). Not a number: the default."""
     try:
-        value = int(raw)
-    except (ValueError, TypeError):
-        return 15
+        value = int(os.environ.get("SLOP_MAX_STEPS", "").strip() or MAX_STEPS)
+    except ValueError:
+        return MAX_STEPS
     return min(max(value, 1), 50)
-
-
-MAX_STEPS = _max_steps()   # safety cap on tool round-trips per user message
-MAX_ARG_CHARS = 60         # long argument values (file contents) are shortened when printed
 
 
 def _short_args(args) -> dict:
@@ -173,7 +173,8 @@ def _run_turn(provider, history, system, tool_specs, run, say) -> None:
     streak = FailureStreak()
     start = len(history)
     nudged = False
-    for _ in range(MAX_STEPS):
+    limit_steps = max_steps()
+    for _ in range(limit_steps):
         started = time.monotonic()
         streamer = Streamer() if getattr(provider, "streams", False) else None
         try:
@@ -225,4 +226,4 @@ def _run_turn(provider, history, system, tool_specs, run, say) -> None:
         if too_many_errors:
             _stop(history, say, f"{streak.limit} tool errors in a row")
             return
-    _stop(history, say, f"too many tool steps ({MAX_STEPS}); type /continue to let it go on")
+    _stop(history, say, f"too many tool steps ({limit_steps}); type /continue to let it go on")

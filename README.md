@@ -121,7 +121,7 @@ touching secrets, piping to a shell, ...), still asks.
   pattern are still treated as ignored. Nothing runs `git`.
 - Tool arguments are type-checked; a wrong call gets a clear error the model can fix, and four
   failed calls in a row stop the turn.
-- A turn is limited to `MAX_STEPS` tool round-trips (default 15; change with `SLOP_MAX_STEPS`, a number from 1 to 50).
+- A turn is limited to 15 tool round-trips (`SLOP_MAX_STEPS`, a number from 1 to 50, changes it; `/continue` goes on).
 - If a model sends back nothing at all (small local models sometimes do), SLOP says so and does not keep the
   empty answer in the conversation, so it cannot copy it next time.
 - Terminal escape sequences in model output or file contents are shown as text, never obeyed.
