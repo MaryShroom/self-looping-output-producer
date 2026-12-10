@@ -148,7 +148,7 @@ def is_timeout(exc: Exception) -> bool:
 # The server answers with an error (HTTP 400, or no status when it arrives inside a stream). The same
 # request usually works on the next try, so it is retried like an overload, not given up on.
 _BAD_CALL_TEXT = ("tool call validation failed", "tool_use_failed", "failed to call a function",
-                  "failed_generation")
+                  "failed_generation", "failed to parse tool call arguments")
 
 
 def is_malformed_call(exc: Exception) -> bool:

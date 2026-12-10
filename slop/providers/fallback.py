@@ -27,12 +27,12 @@ import json
 import math
 import time
 
-from . import context
+from . import context, models
 from .waiting import notice
 from .usage import Ledger
 from .base import (
     Reply, _status, is_history_rejected, is_no_tool_support, is_payment_required, is_provider_fatal,
-    is_quota_exhausted, is_rate_limited, is_timeout, is_transient, request_too_large, retry_after,
+    is_malformed_call, is_quota_exhausted, is_rate_limited, is_timeout, is_transient, request_too_large, retry_after,
 )
 
 WAIT_MAX = 60.0      # (a per-minute limit is back within a minute) wait this long at most for a rate-limited provider instead of giving up
@@ -191,7 +191,9 @@ class FallbackProvider:
         if self._last_used is not None and self._last_used != provider.name \
                 and self._switch_told != provider.name:
             self._switch_told = provider.name
-            self._notify(f"  [switched to {provider.name}]")
+            weak = models.weak_note(provider)
+            self._notify(f"  [switched to {provider.name}]" +
+                         (f"  ! {provider.model} is a very small model: do not trust its answer" if weak else ""))
 
     def _order(self) -> list:
         """Healthy providers first (in configured order), cooling-down ones last.
@@ -281,7 +283,7 @@ class FallbackProvider:
             self.current = provider.name
             quota_hit = False
             view = self._fit(provider, system, history, tools)
-            attempt, resized, timed_out = -1, 0, False
+            attempt, resized, timed_out, bad_call = -1, 0, False, False
             while attempt + 1 < max_attempts:
                 attempt += 1
                 shown = []
@@ -349,6 +351,11 @@ class FallbackProvider:
                         break
                     if not is_transient(exc):
                         break  # e.g. 400: retrying is pointless, another provider may cope
+                    if is_malformed_call(exc) and not bad_call:
+                        # The model wrote a broken tool call. The same request usually works the next time,
+                        # and the next provider may be a much weaker one: ask once more here first.
+                        bad_call = True
+                        max_attempts = max(max_attempts, attempt + 2)
                     # A rate limit will not clear in a few seconds: switch right away.
                     if is_rate_limited(exc) or attempt == max_attempts - 1:
                         break
