@@ -14,7 +14,8 @@ BASE = (
     "You are a coding assistant running in the user's terminal. "
     "Use the available tools only when the request needs information from the user's project; "
     "answer greetings and general questions directly. File paths are relative to the project folder. "
-    "Be concise and accurate."
+    "Be concise and accurate. When a test fails, look for the cause in the code first; change a test only "
+    "if the test itself is wrong, and say so. Report only changes you actually made."
 )
 
 WEEKDAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")

@@ -55,6 +55,7 @@
 - [x] Gemini streams too (parts kept exactly as received so thought signatures survive; tested with a stand-in SDK only, so check it on the real one)
 - [x] `/continue` after "too many tool steps": sends a fixed "carry on, do not repeat" message
 - [x] Code lives in `slop/` (`main.py`, `tests/` and the docs stay at the root)
+- [x] `changed this turn:` line after edits (SLOP's own record, not the model's); the prompt says to fix code before tests
 - [x] Offline test suite (fake providers, fake bwrap, real-bwrap tests that skip when unavailable)
 
 ## Next

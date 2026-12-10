@@ -163,10 +163,22 @@ def wrote_call_as_text(reply) -> bool:
 def run_turn(provider, history: list[dict], system: str,
              tool_specs=TOOL_SPECS, run=run_tool, say=print) -> None:
     """One user message -> model, run any requested tools, repeat until done."""
+    changed: dict[str, str] = {}
+
+    def tracked(name, args):
+        result = run(name, args)
+        if name in ("write_file", "edit_file") and isinstance(result, str) and result.startswith(("wrote ", "edited ")):
+            changed[(args or {}).get("path", "?")] = "wrote" if result.startswith("wrote ") else "edited"
+        return result
+
     try:
-        _run_turn(provider, history, system, tool_specs, run, say)
+        _run_turn(provider, history, system, tool_specs, tracked, say)
     finally:
         tools.read_chars = tools.MAX_CHARS
+        if changed:
+            # SLOP's own record, not the model's: a model can claim a change it never made.
+            say("  changed this turn: " + ", ".join(f"{path} ({how})" for path, how in changed.items())
+                + "  (check with git diff)")
 
 
 def _run_turn(provider, history, system, tool_specs, run, say) -> None:

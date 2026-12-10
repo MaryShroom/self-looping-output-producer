@@ -122,6 +122,9 @@ touching secrets, piping to a shell, ...), still asks.
 - Tool arguments are type-checked; a wrong call gets a clear error the model can fix, and four
   failed calls in a row stop the turn.
 - A turn is limited to 15 tool round-trips (`SLOP_MAX_STEPS`, a number from 1 to 50, changes it; `/continue` goes on).
+- After a turn that edited files, SLOP prints `changed this turn: ...` from its own record of successful
+  `write_file`/`edit_file` calls. A model can claim a change it never made; this line cannot. Changes made
+  through `bash` are not listed, so check `git diff`.
 - If a model sends back nothing at all (small local models sometimes do), SLOP says so and does not keep the
   empty answer in the conversation, so it cannot copy it next time.
 - Terminal escape sequences in model output or file contents are shown as text, never obeyed.

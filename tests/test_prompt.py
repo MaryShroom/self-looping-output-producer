@@ -100,6 +100,11 @@ def test_main_sends_the_block_with_every_request_and_rebuilds_it():
     assert all(s.startswith(prompt.BASE) and "Environment:" in s for s in sent)
 
 
+def test_the_prompt_tells_the_model_to_fix_code_before_tests_and_report_honestly():
+    assert "change a test only if the test itself is wrong" in prompt.BASE
+    assert "Report only changes you actually made" in prompt.BASE
+
+
 if __name__ == "__main__":
     tests = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
     for t in tests:

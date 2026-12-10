@@ -67,6 +67,19 @@ def test_max_steps_setting_is_read_when_the_turn_starts():
             os.environ["SLOP_MAX_STEPS"] = saved
 
 
+def test_files_changed_in_a_turn_are_listed_by_slop_itself():
+    p = Scripted({"calls": [("edit_file", {"path": "a.py"}), ("edit_file", {"path": "a.py"}),
+                            ("write_file", {"path": "b.py"}), ("edit_file", {"path": "c.py"}),
+                            ("read_file", {"path": "d.py"})]}, {"text": "I also fixed context.py"})
+    results = {"a.py": "edited a.py", "b.py": "wrote b.py (3 bytes)", "c.py": "error: old_text not found", "d.py": "x"}
+    _, out = run(p, run=lambda name, args: results[args["path"]])
+    line = [x for x in out if "changed this turn" in x]
+    assert len(line) == 1 and "a.py (edited)" in line[0] and "b.py (wrote)" in line[0], out
+    assert "c.py" not in line[0] and "d.py" not in line[0] and "context.py" not in line[0]
+    _, out = run(Scripted({"text": "nothing to do"}))
+    assert not any("changed this turn" in x for x in out)
+
+
 def test_tool_call_then_answer_shows_args_and_result_preview():
     p = Scripted({"calls": [("list_files", {"path": "."})]}, {"text": "done"})
     history, out = run(p)
