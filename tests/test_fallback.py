@@ -700,6 +700,15 @@ def test_switching_to_a_very_small_model_says_so():
     assert any("[switched to d]" in x for x in log) and not any("very small" in x for x in log), log
 
 
+def test_a_413_that_says_limit_zero_gets_the_plain_quarter_off():
+    from slop.providers.base import request_too_large
+    # "Limit 0" is no real limit to scale by: ask for 25% less, never a factor of 0
+    assert request_too_large(FakeErr(413, "Request too large ... (TPM): Limit 0, Requested 12000")) == 0.75
+    assert abs(request_too_large(FakeErr(413, "Request too large ... (TPM): Limit 8,000, Requested 12,000")) - 0.6) < 1e-9
+    assert request_too_large(FakeErr(413, "Request too large ... (TPM): Limit 8000, Requested 7000")) == 0.75
+    assert request_too_large(FakeErr(400, "Limit 0, Requested 12000")) is None
+
+
 if __name__ == "__main__":
     tests = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
     for t in tests:
