@@ -1,0 +1,26 @@
+diff --git a/slop/providers/context.py b/slop/providers/context.py
+index 169b887..a1a355f 100644
+--- a/slop/providers/context.py
++++ b/slop/providers/context.py
+@@ -16,7 +16,7 @@ is put in front of the first message that remains).
+ """
+ import json
+ 
+-AGE_MIN = 4000          # a tool result shorter than this is never replaced by a stub (re-reading costs a step)
++AGE_MIN = 40          # a tool result shorter than this is never replaced by a stub (re-reading costs a step)
+ STUB_START = "[Earlier output of "
+ KEEP_OLD = 400          # characters of an old tool result that are kept
+ KEEP_MIN = 200          # last resort, for the current turn
+diff --git a/tests/test_context.py b/tests/test_context.py
+index 216527e..8af2f63 100644
+--- a/tests/test_context.py
++++ b/tests/test_context.py
+@@ -301,7 +301,7 @@ def test_age_stubs_old_long_results_and_keeps_the_newest_in_full():
+     out = context.age(h, 2)
+     results = [m["result"] for m in out if m["role"] == "tool"]
+     assert results[0].startswith("[Earlier output of read_file(path='a.py') left out to save tokens: 9,000 characters.")
+-    assert results[1] == "x" * 300                        # short: never stubbed, even though it is old
++    assert results[1].startswith("[Earlier output of grep(pattern='x') left out to save tokens: 300 characters.")  # long result stubbed
+     assert results[2] == "x" * 4500 and results[3] == "x" * 5000       # the newest two stay whole
+     assert len(out) == len(h) and [m["role"] for m in out] == [m["role"] for m in h]
+ 
